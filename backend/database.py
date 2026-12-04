@@ -56,9 +56,12 @@ class _CompatSupabaseClient:
 
     def __init__(self, url: str, api_key: str) -> None:
         base = url.rstrip("/")
+        headers = {"apikey": api_key}
+        if not api_key.startswith(("sb_publishable_", "sb_secret_")):
+            headers["Authorization"] = f"Bearer {api_key}"
         self.postgrest = SyncPostgrestClient(
             base_url=f"{base}/rest/v1",
-            headers={"apikey": api_key, "Authorization": f"Bearer {api_key}"},
+            headers=headers,
         )
         self.auth = _CompatAuth(base, api_key)
 

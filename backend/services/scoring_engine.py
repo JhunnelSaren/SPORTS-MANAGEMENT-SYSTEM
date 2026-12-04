@@ -804,6 +804,15 @@ def calculate_standings(
         board: dict[str, dict[str, Any]] = {}
         completed_match_ids = {str(m["id"]) for m in matches if m.get("status") == "completed"}
 
+        # Pre-index participant display names from score_details.entries
+        names_by_match_key: dict[tuple[str, str], str] = {}
+        for m in matches:
+            m_id = str(m["id"])
+            for entry in (m.get("score_details") or {}).get("entries", []):
+                key_id = str(entry.get("athlete_id") or entry.get("team_id") or "")
+                if key_id and entry.get("name"):
+                    names_by_match_key[(m_id, key_id)] = str(entry["name"])
+
         # First collect from match_participants rows if present
         seen_keys: set[tuple[str, str]] = set()
         for mp in (participants or []):
@@ -814,7 +823,10 @@ def calculate_standings(
             if not key_id:
                 continue
             seen_keys.add((m_id, key_id))
-            _accumulate_leaderboard_entry(board, key_id, mp, teams_by_id, athletes_map, scoring_type)
+            mp_with_name = dict(mp)
+            if not mp_with_name.get("name") and (m_id, key_id) in names_by_match_key:
+                mp_with_name["name"] = names_by_match_key[(m_id, key_id)]
+            _accumulate_leaderboard_entry(board, key_id, mp_with_name, teams_by_id, athletes_map, scoring_type)
 
         # Fallback: also inspect score_details.entries for matches without normalized rows
         for m in matches:

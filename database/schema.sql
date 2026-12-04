@@ -6,6 +6,9 @@
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
+CREATE SCHEMA IF NOT EXISTS private;
+GRANT USAGE ON SCHEMA private TO anon, authenticated, service_role;
+
 -- ----------------------------------------------------------------------------
 -- 1. PROFILES & ROLE-BASED ACCESS CONTROL (RBAC)
 -- ----------------------------------------------------------------------------
@@ -23,27 +26,29 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 
-CREATE OR REPLACE FUNCTION public.current_user_role()
+CREATE OR REPLACE FUNCTION private.current_user_role()
 RETURNS text
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
     SELECT CASE
-        WHEN auth.uid() IS NULL THEN 'anon'
+        WHEN (SELECT auth.uid()) IS NULL THEN 'anon'
         ELSE COALESCE(
-            (SELECT role FROM public.profiles WHERE id = auth.uid()),
+            (SELECT role FROM public.profiles WHERE id = (SELECT auth.uid())),
             'athlete'
         )
     END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.handle_new_user()
+GRANT EXECUTE ON FUNCTION private.current_user_role() TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION private.handle_new_user()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     requested_role text;
@@ -70,22 +75,24 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION private.handle_new_user() FROM PUBLIC, anon, authenticated;
+
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
     AFTER INSERT ON auth.users
-    FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+    FOR EACH ROW EXECUTE FUNCTION private.handle_new_user();
 
-CREATE OR REPLACE FUNCTION public.guard_profile_role_change()
+CREATE OR REPLACE FUNCTION private.guard_profile_role_change()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, private, pg_temp
 AS $$
 BEGIN
     IF NEW.role IS DISTINCT FROM OLD.role THEN
         IF current_user NOT IN ('postgres', 'supabase_admin', 'service_role')
            AND current_setting('role', true) <> 'service_role'
-           AND public.current_user_role() <> 'admin' THEN
+           AND private.current_user_role() <> 'admin' THEN
             RAISE EXCEPTION 'Only administrators can change user roles.';
         END IF;
     END IF;
@@ -94,10 +101,12 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION private.guard_profile_role_change() FROM PUBLIC, anon, authenticated;
+
 DROP TRIGGER IF EXISTS trg_guard_profile_role_change ON public.profiles;
 CREATE TRIGGER trg_guard_profile_role_change
     BEFORE UPDATE ON public.profiles
-    FOR EACH ROW EXECUTE FUNCTION public.guard_profile_role_change();
+    FOR EACH ROW EXECUTE FUNCTION private.guard_profile_role_change();
 
 -- ----------------------------------------------------------------------------
 -- 2. TOURNAMENTS & MASTER SPORTS CATALOG (DYNAMIC SPORT RULES ENGINE)
@@ -339,11 +348,27 @@ CREATE TABLE IF NOT EXISTS public.announcements (
 CREATE INDEX IF NOT EXISTS idx_announcements_published ON public.announcements(is_pinned DESC, published_at DESC);
 
 -- ----------------------------------------------------------------------------
--- 7. UPDATED_AT TIMESTAMP TRIGGERS
+-- 7. ADDITIONAL FK INDEXES & UPDATED_AT TIMESTAMP TRIGGERS
 -- ----------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_sports_created_by ON public.sports(created_by);
+CREATE INDEX IF NOT EXISTS idx_athletes_profile ON public.athletes(profile_id);
+CREATE INDEX IF NOT EXISTS idx_team_rosters_athlete ON public.team_rosters(athlete_id);
+CREATE INDEX IF NOT EXISTS idx_team_rosters_sport ON public.team_rosters(sport_id);
+CREATE INDEX IF NOT EXISTS idx_matches_winner ON public.matches(winner_team_id);
+CREATE INDEX IF NOT EXISTS idx_matches_next_match ON public.matches(next_match_id);
+CREATE INDEX IF NOT EXISTS idx_matches_updated_by ON public.matches(updated_by);
+CREATE INDEX IF NOT EXISTS idx_equipment_sport ON public.equipment(sport_id);
+CREATE INDEX IF NOT EXISTS idx_equipment_checked_out_by ON public.equipment(checked_out_by);
+CREATE INDEX IF NOT EXISTS idx_equipment_team ON public.equipment(checked_out_to_team_id);
+CREATE INDEX IF NOT EXISTS idx_equipment_logs_actor ON public.equipment_logs(actor_id);
+CREATE INDEX IF NOT EXISTS idx_equipment_logs_team ON public.equipment_logs(team_id);
+CREATE INDEX IF NOT EXISTS idx_announcements_tournament ON public.announcements(tournament_id);
+CREATE INDEX IF NOT EXISTS idx_announcements_author ON public.announcements(author_id);
+
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = public, pg_temp
 AS $$
 BEGIN
     NEW.updated_at := now();
@@ -367,8 +392,17 @@ CREATE TRIGGER trg_equipment_updated_at
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- ----------------------------------------------------------------------------
--- 8. ROW LEVEL SECURITY (RLS) POLICIES
+-- 8. DATA API GRANTS & ROW LEVEL SECURITY (RLS) POLICIES
 -- ----------------------------------------------------------------------------
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT ON public.tournaments, public.sports, public.teams, public.venues,
+    public.matches, public.match_participants, public.announcements TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.tournaments, public.sports,
+    public.athletes, public.teams, public.team_rosters, public.venues, public.matches,
+    public.match_participants, public.equipment, public.equipment_logs, public.announcements TO authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated, service_role;
+
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tournaments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sports ENABLE ROW LEVEL SECURITY;
@@ -390,8 +424,8 @@ CREATE POLICY "profiles_read_authenticated" ON public.profiles
 DROP POLICY IF EXISTS "profiles_update_self_or_admin" ON public.profiles;
 CREATE POLICY "profiles_update_self_or_admin" ON public.profiles
     FOR UPDATE TO authenticated
-    USING (id = auth.uid() OR public.current_user_role() = 'admin')
-    WITH CHECK (id = auth.uid() OR public.current_user_role() = 'admin');
+    USING (id = (SELECT auth.uid()) OR private.current_user_role() = 'admin')
+    WITH CHECK (id = (SELECT auth.uid()) OR private.current_user_role() = 'admin');
 
 -- Tournaments (Public read, Admin write)
 DROP POLICY IF EXISTS "tournaments_read_all" ON public.tournaments;
@@ -399,10 +433,21 @@ CREATE POLICY "tournaments_read_all" ON public.tournaments
     FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "tournaments_admin_write" ON public.tournaments;
-CREATE POLICY "tournaments_admin_write" ON public.tournaments
-    FOR ALL TO authenticated
-    USING (public.current_user_role() = 'admin')
-    WITH CHECK (public.current_user_role() = 'admin');
+DROP POLICY IF EXISTS "tournaments_admin_insert" ON public.tournaments;
+CREATE POLICY "tournaments_admin_insert" ON public.tournaments
+    FOR INSERT TO authenticated
+    WITH CHECK (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "tournaments_admin_update" ON public.tournaments;
+CREATE POLICY "tournaments_admin_update" ON public.tournaments
+    FOR UPDATE TO authenticated
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "tournaments_admin_delete" ON public.tournaments;
+CREATE POLICY "tournaments_admin_delete" ON public.tournaments
+    FOR DELETE TO authenticated
+    USING (private.current_user_role() = 'admin');
 
 -- Sports Catalog (Public read, Admin write)
 DROP POLICY IF EXISTS "sports_read_all" ON public.sports;
@@ -410,31 +455,42 @@ CREATE POLICY "sports_read_all" ON public.sports
     FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "sports_admin_write" ON public.sports;
-CREATE POLICY "sports_admin_write" ON public.sports
-    FOR ALL TO authenticated
-    USING (public.current_user_role() = 'admin')
-    WITH CHECK (public.current_user_role() = 'admin');
+DROP POLICY IF EXISTS "sports_admin_insert" ON public.sports;
+CREATE POLICY "sports_admin_insert" ON public.sports
+    FOR INSERT TO authenticated
+    WITH CHECK (private.current_user_role() = 'admin');
 
--- Athletes (Public/auth read, Admin & Coach write, Admin delete)
+DROP POLICY IF EXISTS "sports_admin_update" ON public.sports;
+CREATE POLICY "sports_admin_update" ON public.sports
+    FOR UPDATE TO authenticated
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "sports_admin_delete" ON public.sports;
+CREATE POLICY "sports_admin_delete" ON public.sports
+    FOR DELETE TO authenticated
+    USING (private.current_user_role() = 'admin');
+
+-- Athletes (Authenticated read, Admin & Coach write, Admin delete)
 DROP POLICY IF EXISTS "athletes_read_authenticated" ON public.athletes;
 CREATE POLICY "athletes_read_authenticated" ON public.athletes
-    FOR SELECT TO anon, authenticated USING (true);
+    FOR SELECT TO authenticated USING (true);
 
 DROP POLICY IF EXISTS "athletes_admin_coach_insert" ON public.athletes;
 CREATE POLICY "athletes_admin_coach_insert" ON public.athletes
     FOR INSERT TO authenticated
-    WITH CHECK (public.current_user_role() IN ('admin', 'coach'));
+    WITH CHECK (private.current_user_role() IN ('admin', 'coach'));
 
 DROP POLICY IF EXISTS "athletes_admin_coach_update" ON public.athletes;
 CREATE POLICY "athletes_admin_coach_update" ON public.athletes
     FOR UPDATE TO authenticated
-    USING (public.current_user_role() IN ('admin', 'coach'))
-    WITH CHECK (public.current_user_role() IN ('admin', 'coach'));
+    USING (private.current_user_role() IN ('admin', 'coach'))
+    WITH CHECK (private.current_user_role() IN ('admin', 'coach'));
 
 DROP POLICY IF EXISTS "athletes_admin_delete" ON public.athletes;
 CREATE POLICY "athletes_admin_delete" ON public.athletes
     FOR DELETE TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (private.current_user_role() = 'admin');
 
 -- Teams (Public/auth read, Admin full access, Coach manages own teams)
 DROP POLICY IF EXISTS "teams_read_all" ON public.teams;
@@ -445,52 +501,81 @@ DROP POLICY IF EXISTS "teams_admin_coach_insert" ON public.teams;
 CREATE POLICY "teams_admin_coach_insert" ON public.teams
     FOR INSERT TO authenticated
     WITH CHECK (
-        public.current_user_role() = 'admin'
-        OR (public.current_user_role() = 'coach' AND (coach_id = auth.uid() OR coach_id IS NULL))
+        private.current_user_role() = 'admin'
+        OR (private.current_user_role() = 'coach' AND (coach_id = (SELECT auth.uid()) OR coach_id IS NULL))
     );
 
 DROP POLICY IF EXISTS "teams_admin_coach_update" ON public.teams;
 CREATE POLICY "teams_admin_coach_update" ON public.teams
     FOR UPDATE TO authenticated
     USING (
-        public.current_user_role() = 'admin'
-        OR (public.current_user_role() = 'coach' AND coach_id = auth.uid())
+        private.current_user_role() = 'admin'
+        OR (private.current_user_role() = 'coach' AND coach_id = (SELECT auth.uid()))
     )
     WITH CHECK (
-        public.current_user_role() = 'admin'
-        OR (public.current_user_role() = 'coach' AND coach_id = auth.uid())
+        private.current_user_role() = 'admin'
+        OR (private.current_user_role() = 'coach' AND coach_id = (SELECT auth.uid()))
     );
 
 DROP POLICY IF EXISTS "teams_admin_delete" ON public.teams;
 CREATE POLICY "teams_admin_delete" ON public.teams
     FOR DELETE TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (private.current_user_role() = 'admin');
 
 -- Team Rosters
 DROP POLICY IF EXISTS "rosters_read_all" ON public.team_rosters;
 CREATE POLICY "rosters_read_all" ON public.team_rosters
-    FOR SELECT TO anon, authenticated USING (true);
+    FOR SELECT TO authenticated USING (true);
 
 DROP POLICY IF EXISTS "rosters_admin_coach_manage" ON public.team_rosters;
-CREATE POLICY "rosters_admin_coach_manage" ON public.team_rosters
-    FOR ALL TO authenticated
-    USING (
-        public.current_user_role() = 'admin'
+DROP POLICY IF EXISTS "rosters_admin_coach_insert" ON public.team_rosters;
+CREATE POLICY "rosters_admin_coach_insert" ON public.team_rosters
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        private.current_user_role() = 'admin'
         OR (
-            public.current_user_role() = 'coach'
+            private.current_user_role() = 'coach'
             AND EXISTS (
                 SELECT 1 FROM public.teams t
-                WHERE t.id = team_id AND t.coach_id = auth.uid()
+                WHERE t.id = team_id AND t.coach_id = (SELECT auth.uid())
+            )
+        )
+    );
+
+DROP POLICY IF EXISTS "rosters_admin_coach_update" ON public.team_rosters;
+CREATE POLICY "rosters_admin_coach_update" ON public.team_rosters
+    FOR UPDATE TO authenticated
+    USING (
+        private.current_user_role() = 'admin'
+        OR (
+            private.current_user_role() = 'coach'
+            AND EXISTS (
+                SELECT 1 FROM public.teams t
+                WHERE t.id = team_id AND t.coach_id = (SELECT auth.uid())
             )
         )
     )
     WITH CHECK (
-        public.current_user_role() = 'admin'
+        private.current_user_role() = 'admin'
         OR (
-            public.current_user_role() = 'coach'
+            private.current_user_role() = 'coach'
             AND EXISTS (
                 SELECT 1 FROM public.teams t
-                WHERE t.id = team_id AND t.coach_id = auth.uid()
+                WHERE t.id = team_id AND t.coach_id = (SELECT auth.uid())
+            )
+        )
+    );
+
+DROP POLICY IF EXISTS "rosters_admin_coach_delete" ON public.team_rosters;
+CREATE POLICY "rosters_admin_coach_delete" ON public.team_rosters
+    FOR DELETE TO authenticated
+    USING (
+        private.current_user_role() = 'admin'
+        OR (
+            private.current_user_role() = 'coach'
+            AND EXISTS (
+                SELECT 1 FROM public.teams t
+                WHERE t.id = team_id AND t.coach_id = (SELECT auth.uid())
             )
         )
     );
@@ -501,10 +586,21 @@ CREATE POLICY "venues_read_all" ON public.venues
     FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "venues_admin_write" ON public.venues;
-CREATE POLICY "venues_admin_write" ON public.venues
-    FOR ALL TO authenticated
-    USING (public.current_user_role() = 'admin')
-    WITH CHECK (public.current_user_role() = 'admin');
+DROP POLICY IF EXISTS "venues_admin_insert" ON public.venues;
+CREATE POLICY "venues_admin_insert" ON public.venues
+    FOR INSERT TO authenticated
+    WITH CHECK (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "venues_admin_update" ON public.venues;
+CREATE POLICY "venues_admin_update" ON public.venues
+    FOR UPDATE TO authenticated
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "venues_admin_delete" ON public.venues;
+CREATE POLICY "venues_admin_delete" ON public.venues
+    FOR DELETE TO authenticated
+    USING (private.current_user_role() = 'admin');
 
 -- Matches (Public read, Admin full CRUD, Scorekeeper update scores)
 DROP POLICY IF EXISTS "matches_read_all" ON public.matches;
@@ -514,18 +610,18 @@ CREATE POLICY "matches_read_all" ON public.matches
 DROP POLICY IF EXISTS "matches_admin_insert" ON public.matches;
 CREATE POLICY "matches_admin_insert" ON public.matches
     FOR INSERT TO authenticated
-    WITH CHECK (public.current_user_role() = 'admin');
+    WITH CHECK (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "matches_admin_scorekeeper_update" ON public.matches;
 CREATE POLICY "matches_admin_scorekeeper_update" ON public.matches
     FOR UPDATE TO authenticated
-    USING (public.current_user_role() IN ('admin', 'scorekeeper'))
-    WITH CHECK (public.current_user_role() IN ('admin', 'scorekeeper'));
+    USING (private.current_user_role() IN ('admin', 'scorekeeper'))
+    WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
 
 DROP POLICY IF EXISTS "matches_admin_delete" ON public.matches;
 CREATE POLICY "matches_admin_delete" ON public.matches
     FOR DELETE TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (private.current_user_role() = 'admin');
 
 -- Match Participants (Public read, Admin full CRUD, Scorekeeper update results)
 DROP POLICY IF EXISTS "match_participants_read_all" ON public.match_participants;
@@ -535,39 +631,39 @@ CREATE POLICY "match_participants_read_all" ON public.match_participants
 DROP POLICY IF EXISTS "match_participants_admin_insert" ON public.match_participants;
 CREATE POLICY "match_participants_admin_insert" ON public.match_participants
     FOR INSERT TO authenticated
-    WITH CHECK (public.current_user_role() = 'admin');
+    WITH CHECK (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "match_participants_admin_scorekeeper_update" ON public.match_participants;
 CREATE POLICY "match_participants_admin_scorekeeper_update" ON public.match_participants
     FOR UPDATE TO authenticated
-    USING (public.current_user_role() IN ('admin', 'scorekeeper'))
-    WITH CHECK (public.current_user_role() IN ('admin', 'scorekeeper'));
+    USING (private.current_user_role() IN ('admin', 'scorekeeper'))
+    WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
 
 DROP POLICY IF EXISTS "match_participants_admin_delete" ON public.match_participants;
 CREATE POLICY "match_participants_admin_delete" ON public.match_participants
     FOR DELETE TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (private.current_user_role() = 'admin');
 
 -- Equipment & Logs
 DROP POLICY IF EXISTS "equipment_read_authenticated" ON public.equipment;
 CREATE POLICY "equipment_read_authenticated" ON public.equipment
-    FOR SELECT TO anon, authenticated USING (true);
+    FOR SELECT TO authenticated USING (true);
 
 DROP POLICY IF EXISTS "equipment_admin_insert_delete" ON public.equipment;
 CREATE POLICY "equipment_admin_insert_delete" ON public.equipment
     FOR INSERT TO authenticated
-    WITH CHECK (public.current_user_role() = 'admin');
+    WITH CHECK (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "equipment_admin_delete" ON public.equipment;
 CREATE POLICY "equipment_admin_delete" ON public.equipment
     FOR DELETE TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "equipment_staff_update" ON public.equipment;
 CREATE POLICY "equipment_staff_update" ON public.equipment
     FOR UPDATE TO authenticated
-    USING (public.current_user_role() IN ('admin', 'coach', 'scorekeeper'))
-    WITH CHECK (public.current_user_role() IN ('admin', 'coach', 'scorekeeper'));
+    USING (private.current_user_role() IN ('admin', 'coach', 'scorekeeper'))
+    WITH CHECK (private.current_user_role() IN ('admin', 'coach', 'scorekeeper'));
 
 DROP POLICY IF EXISTS "equipment_logs_read" ON public.equipment_logs;
 CREATE POLICY "equipment_logs_read" ON public.equipment_logs
@@ -576,7 +672,7 @@ CREATE POLICY "equipment_logs_read" ON public.equipment_logs
 DROP POLICY IF EXISTS "equipment_logs_staff_insert" ON public.equipment_logs;
 CREATE POLICY "equipment_logs_staff_insert" ON public.equipment_logs
     FOR INSERT TO authenticated
-    WITH CHECK (public.current_user_role() IN ('admin', 'coach', 'scorekeeper'));
+    WITH CHECK (private.current_user_role() IN ('admin', 'coach', 'scorekeeper'));
 
 -- Announcements
 DROP POLICY IF EXISTS "announcements_read_role_filtered" ON public.announcements;
@@ -584,15 +680,26 @@ CREATE POLICY "announcements_read_role_filtered" ON public.announcements
     FOR SELECT TO anon, authenticated
     USING (
         target_role = 'all'
-        OR public.current_user_role() = 'admin'
-        OR target_role = public.current_user_role()
+        OR private.current_user_role() = 'admin'
+        OR target_role = private.current_user_role()
     );
 
 DROP POLICY IF EXISTS "announcements_admin_write" ON public.announcements;
-CREATE POLICY "announcements_admin_write" ON public.announcements
-    FOR ALL TO authenticated
-    USING (public.current_user_role() = 'admin')
-    WITH CHECK (public.current_user_role() = 'admin');
+DROP POLICY IF EXISTS "announcements_admin_insert" ON public.announcements;
+CREATE POLICY "announcements_admin_insert" ON public.announcements
+    FOR INSERT TO authenticated
+    WITH CHECK (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "announcements_admin_update" ON public.announcements;
+CREATE POLICY "announcements_admin_update" ON public.announcements
+    FOR UPDATE TO authenticated
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "announcements_admin_delete" ON public.announcements;
+CREATE POLICY "announcements_admin_delete" ON public.announcements
+    FOR DELETE TO authenticated
+    USING (private.current_user_role() = 'admin');
 
 -- ----------------------------------------------------------------------------
 -- 9. SUPABASE STORAGE BUCKET FOR ATHLETE PHOTOS & TEAM LOGOS
@@ -620,7 +727,7 @@ CREATE POLICY "sports_media_staff_upload" ON storage.objects
     FOR INSERT TO authenticated
     WITH CHECK (
         bucket_id = 'sports-media'
-        AND public.current_user_role() IN ('admin', 'coach')
+        AND private.current_user_role() IN ('admin', 'coach')
     );
 
 DROP POLICY IF EXISTS "sports_media_staff_update" ON storage.objects;
@@ -628,11 +735,11 @@ CREATE POLICY "sports_media_staff_update" ON storage.objects
     FOR UPDATE TO authenticated
     USING (
         bucket_id = 'sports-media'
-        AND public.current_user_role() IN ('admin', 'coach')
+        AND private.current_user_role() IN ('admin', 'coach')
     )
     WITH CHECK (
         bucket_id = 'sports-media'
-        AND public.current_user_role() IN ('admin', 'coach')
+        AND private.current_user_role() IN ('admin', 'coach')
     );
 
 DROP POLICY IF EXISTS "sports_media_admin_delete" ON storage.objects;
@@ -640,7 +747,7 @@ CREATE POLICY "sports_media_admin_delete" ON storage.objects
     FOR DELETE TO authenticated
     USING (
         bucket_id = 'sports-media'
-        AND public.current_user_role() = 'admin'
+        AND private.current_user_role() = 'admin'
     );
 
 -- ----------------------------------------------------------------------------

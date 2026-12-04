@@ -400,6 +400,7 @@ def create_tournament(
 def list_athletes(
     sport_id: Optional[UUID] = Query(None),
     eligible_only: bool = Query(False),
+    _user: AuthUser = Depends(get_current_user),
     db: Any = Depends(get_db),
 ) -> list[dict[str, Any]]:
     query = db.table("athletes").select("*").order("full_name")
@@ -465,11 +466,14 @@ def list_teams(
         query = query.eq("division", division)
     teams = query.execute().data or []
 
-    rosters = db.table("team_rosters").select("team_id,is_active").eq("is_active", True).execute().data or []
     counts: dict[str, int] = {}
-    for r in rosters:
-        tid = str(r["team_id"])
-        counts[tid] = counts.get(tid, 0) + 1
+    try:
+        rosters = db.table("team_rosters").select("team_id,is_active").eq("is_active", True).execute().data or []
+        for r in rosters:
+            tid = str(r["team_id"])
+            counts[tid] = counts.get(tid, 0) + 1
+    except Exception:
+        counts = {}
 
     for t in teams:
         t["roster_count"] = counts.get(str(t["id"]), 0)
@@ -617,7 +621,11 @@ def delete_team(
 
 
 @app.get("/api/teams/{team_id}/roster")
-def get_team_roster(team_id: UUID, db: Any = Depends(get_db)) -> dict[str, Any]:
+def get_team_roster(
+    team_id: UUID,
+    _user: AuthUser = Depends(get_current_user),
+    db: Any = Depends(get_db),
+) -> dict[str, Any]:
     team = _fetch_one(db, "teams", str(team_id), "Team")
     sport = _fetch_one(db, "sports", str(team["sport_id"]), "Sport")
     rosters = (
@@ -1178,8 +1186,13 @@ def get_sport_standings(
         if match_ids
         else []
     )
-    athletes = db.table("athletes").select("id,full_name").execute().data or []
-    athletes_by_id = {str(a["id"]): a for a in athletes}
+    athletes_by_id: dict[str, dict[str, Any]] = {}
+    if sport.get("scoring_type") in ("time_asc", "distance_desc", "judged_score"):
+        try:
+            athletes = db.table("athletes").select("id,full_name").execute().data or []
+            athletes_by_id = {str(a["id"]): a for a in athletes}
+        except Exception:
+            athletes_by_id = {}
 
     return calculate_standings(
         sport=sport,
@@ -1194,7 +1207,10 @@ def get_sport_standings(
 # Equipment Inventory & Announcements
 # ----------------------------------------------------------------------------
 @app.get("/api/equipment")
-def list_equipment(db: Any = Depends(get_db)) -> list[dict[str, Any]]:
+def list_equipment(
+    _user: AuthUser = Depends(get_current_user),
+    db: Any = Depends(get_db),
+) -> list[dict[str, Any]]:
     return db.table("equipment").select("*").order("name").execute().data or []
 
 

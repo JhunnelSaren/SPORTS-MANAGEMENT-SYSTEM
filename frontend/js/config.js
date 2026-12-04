@@ -10,8 +10,8 @@ const DEFAULT_API_HOST =
     : '127.0.0.1';
 
 const DEFAULT_CONFIG = {
-  SUPABASE_URL: 'https://your-project-ref.supabase.co',
-  SUPABASE_ANON_KEY: 'your-supabase-anon-key',
+  SUPABASE_URL: 'https://znmttolxnbmujftedhqy.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_NCwB1G0gHA1fTAbt-f1kbA_PWtSiIkU',
   API_BASE_URL: `http://${DEFAULT_API_HOST}:8000`,
   STORAGE_BUCKET: 'sports-media',
 };
