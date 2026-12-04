@@ -1,6 +1,6 @@
 # Sports Management System
 
-A complete, production-ready multi-sport tournament, scheduling, live scoring, standings, and operations platform built with **Semantic HTML5 / CSS3 / Vanilla ES6+ JavaScript**, **Python FastAPI + Pydantic**, and **Supabase (PostgreSQL, Auth, RLS, Storage)**.
+A complete, modular, production-ready multi-sport tournament, scheduling, live scoring, standings, and operations platform built with **Semantic HTML5 / CSS3 / Modular Vanilla ES6+ JavaScript**, **Python FastAPI + Pydantic**, and **Supabase (PostgreSQL, Auth, RLS, Storage)**.
 
 ---
 
@@ -19,87 +19,114 @@ A complete, production-ready multi-sport tournament, scheduling, live scoring, s
 
 ---
 
-## Project Structure
+## Modular Project Structure
 
 ```text
 SPORTS MANAGEMENT SYSTEM/
 ├── .env.example
 ├── .gitignore
+├── package.json                      # Root scripts: `npm run dev`, `npm test`
 ├── README.md
 ├── database/
-│   └── schema.sql                # PostgreSQL tables, indexes, RLS, Storage & seed data
-├── backend/
+│   └── schema.sql                    # PostgreSQL tables, RLS policies, Storage & seed data
+├── scripts/
+│   ├── dev.mjs                       # Runs server + client concurrently with prefixed logs
+│   └── test.mjs                      # Auto-detects Python & runs pytest suite
+├── server/                           # Modular FastAPI Backend (`cd server && npm run dev`)
+│   ├── package.json
+│   ├── dev.mjs
 │   ├── __init__.py
-│   ├── database.py               # Supabase client initialization
-│   ├── main.py                   # FastAPI REST API + RBAC + CSV exports
-│   ├── models.py                 # Pydantic v2 schemas
+│   ├── main.py                       # FastAPI entrypoint, CORS & router assembly
+│   ├── database.py                   # Supabase client & PostgREST/Auth compat wrapper
+│   ├── dependencies.py               # Shared auth, RBAC & DB query helpers
+│   ├── models.py                     # Pydantic v2 schemas
 │   ├── requirements.txt
+│   ├── routers/                      # One router module per domain
+│   │   ├── announcements.py
+│   │   ├── athletes.py
+│   │   ├── auth.py
+│   │   ├── equipment.py
+│   │   ├── matches.py
+│   │   ├── reports.py
+│   │   ├── scoring.py
+│   │   ├── sports.py
+│   │   ├── standings.py
+│   │   ├── teams.py
+│   │   └── venues.py
 │   ├── services/
-│   │   ├── __init__.py
-│   │   ├── scheduler.py          # Conflict checker, Round-Robin, Bracket & Heat engines
-│   │   └── scoring_engine.py     # Dynamic score validator & standings calculator
+│   │   ├── scheduler.py              # Conflict checker, Round-Robin, Bracket & Heat engines
+│   │   └── scoring_engine.py         # Dynamic score validator & standings calculator
 │   └── tests/
-│       └── test_system.py        # Unit & FastAPI endpoint test suite
-└── frontend/
-    ├── index.html                # Login / Register & Role-based Auth Switcher
-    ├── dashboard.html            # SPA shell with 11 operational modules
-    ├── css/styles.css            # Responsive light/dark theme, tables & dialogs
+│       └── test_system.py            # Unit & FastAPI integration tests
+└── client/                           # Modular ES6+ Frontend (`cd client && npm run dev`)
+    ├── package.json
+    ├── dev.mjs                       # Zero-dependency static dev server (`127.0.0.1:5500`)
+    ├── index.html                    # Login / Register & Role-based Auth Switcher
+    ├── dashboard.html                # SPA shell hosting all 11 operational modules
+    ├── css/
+    │   └── styles.css                # Responsive light/dark theme, tables & dialogs
     └── js/
-        ├── config.js             # Supabase URL, Anon Key & FastAPI URL
-        ├── auth.js               # Supabase Auth session & RBAC helpers
-        ├── api.js                # FastAPI & Supabase Storage wrappers
-        └── app.js                # Dynamic UI & sport scoring renderers
+        ├── config.js                 # Supabase URL, Anon Key & FastAPI base URL
+        ├── auth.js                   # Supabase Auth session & RBAC helpers
+        ├── api.js                    # FastAPI & Supabase Storage wrappers
+        ├── state.js                  # Shared reactive store & lookup selectors
+        ├── ui.js                     # XSS-safe helpers, modals, toasts & match rows
+        ├── app.js                    # View router & action dispatch
+        └── modules/                  # One ES6 module per dashboard view
+            ├── announcements.js
+            ├── athletes.js
+            ├── dashboard.js
+            ├── equipment.js
+            ├── reports.js
+            ├── schedule.js
+            ├── scoring.js
+            ├── sports.js
+            ├── standings.js
+            ├── teams.js
+            └── venues.js
 ```
 
 ---
 
-## Setup & Execution Guide
+## Quick Start Commands
 
-### 1. Configure Supabase Database & Storage
+### Option A — Run Everything Together (Recommended)
+From the project root:
+```powershell
+npm run dev
+```
+This launches both the FastAPI server (`http://127.0.0.1:8000`) and the frontend client (`http://127.0.0.1:5500`) concurrently in one terminal.
+
+### Option B — Run Server and Client Separately
+Terminal 1 (Backend API):
+```powershell
+cd server
+npm run dev
+```
+Terminal 2 (Frontend Client):
+```powershell
+cd client
+npm run dev
+```
+Then open **`http://127.0.0.1:5500/index.html`** in your browser.
+API Swagger docs are at **`http://127.0.0.1:8000/docs`**.
+
+### Run Automated Tests
+From root (or inside `server/`):
+```powershell
+npm test
+```
+
+---
+
+## Supabase Database & Environment Setup
+
 1. Open your Supabase project (**SPORTS MANAGEMENT SYSTEM**) in the Supabase Dashboard.
-2. Go to **SQL Editor** -> **New query**, paste the full contents of `database/schema.sql`, and click **Run**.
-   - This creates all tables, triggers, RLS policies, the `sports-media` Storage bucket, all 27+ pre-seeded sports, and realistic sample data.
-3. Go to **Project Settings -> API** and copy:
-   - **Project URL** (`SUPABASE_URL`)
-   - **anon public** key (`SUPABASE_ANON_KEY`)
-   - **service_role** secret key (`SUPABASE_SERVICE_ROLE_KEY`)
-
-> **Production Note on Sign-up Roles:** `handle_new_user()` in `database/schema.sql` accepts `('admin', 'coach', 'scorekeeper', 'athlete')` from signup metadata so you can test all 4 portals immediately. For locked-down public registration in production, update `handle_new_user()` to default self-registrations to `'athlete'` and assign staff roles via an Admin account.
-
-### 2. Configure Environment Variables & Frontend Config
-1. Create `.env` from `.env.example`:
+2. Go to **SQL Editor** -> **New query**, paste `database/schema.sql`, and run it to create all tables, `private` triggers, RLS policies, the `sports-media` Storage bucket, 27+ pre-seeded sports, and sample tournament data.
+3. Copy `.env.example` to `.env` in the project root and set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and optionally `SUPABASE_SERVICE_ROLE_KEY`.
+4. Ensure `client/js/config.js` points to your Supabase Project URL and Anon Key (or use the **Keys** button on `http://127.0.0.1:5500/index.html` to override settings in browser storage).
+5. Install Python dependencies (if not already present in `.venv` or `.pylibs`):
    ```powershell
-   Copy-Item .env.example .env
+   pip install -r server/requirements.txt
    ```
-   Fill in `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`.
-2. Update `frontend/js/config.js` with your `SUPABASE_URL` and `SUPABASE_ANON_KEY` (or click the **Keys** button on `frontend/index.html` to save them in browser storage during testing).
-
-### 3. Start the Python FastAPI Backend
-Using `uv` (recommended) or `python`:
-```powershell
-uv venv .venv --python 3.13
-uv pip install --python .venv\Scripts\python.exe -r backend\requirements.txt
-.venv\Scripts\python.exe -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
-```
-If Windows Smart App Control blocks `.venv\Scripts\python.exe` (`os error 4551`), install dependencies into `.pylibs` and run directly with the signed `uv` Python interpreter:
-```powershell
-$PY = "$env:APPDATA\uv\python\cpython-3.13.17-windows-x86_64-none\python.exe"
-uv pip install --python $PY --target .pylibs -r backend\requirements.txt
-$env:PYTHONPATH = "$(Get-Location)\.pylibs;$(Get-Location)"
-& $PY -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-```
-API documentation (Swagger UI) will be available at `http://127.0.0.1:8000/docs`.
-
-### 4. Launch the Frontend
-Open a second terminal in the project root and serve `frontend/`:
-```powershell
-& $PY -m http.server 5500 --directory frontend
-```
-Then open `http://127.0.0.1:5500/index.html` in your browser.
-
-### 5. Run Automated Tests
-```powershell
-uv pip install --python $PY --target .pylibs pytest httpx
-$env:PYTHONPATH = "$(Get-Location)\.pylibs;$(Get-Location)"
-& $PY -m pytest backend\tests\test_system.py -v
-```
+   *(On Windows systems where Smart App Control blocks `.venv\Scripts\python.exe`, `server/dev.mjs` and `scripts/test.mjs` automatically locate signed `uv` Python runtimes and `.pylibs`.)*

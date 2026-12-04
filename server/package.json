@@ -1,0 +1,11 @@
+{
+  "name": "sports-management-server",
+  "version": "1.1.0",
+  "private": true,
+  "description": "FastAPI backend server for Sports Management System",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "start": "node dev.mjs",
+    "test": "node ../scripts/test.mjs"
+  }
+}

@@ -273,7 +273,7 @@
     <form id="config-form" class="modal-body" novalidate>
       <p class="hint">
         Save your Supabase Project URL, Anon Key, and FastAPI base URL locally in this browser, or update
-        <code>frontend/js/config.js</code> directly.
+        <code>client/js/config.js</code> directly.
       </p>
       <div class="field">
         <label for="cfg-supabase-url">Supabase Project URL</label>
@@ -338,7 +338,7 @@
           apiState = data.supabase_configured ? 'FastAPI + Supabase Ready' : 'FastAPI Ready (set .env)';
         }
       } catch {
-        apiState = 'FastAPI unreachable (start uvicorn)';
+        apiState = 'FastAPI unreachable (start server)';
       }
 
       if (sbReady) {
@@ -516,7 +516,7 @@
       resetSupabaseClientCache();
       cfgDialog.close();
       refreshConnectionBanner();
-      showFeedback('Reset to defaults from frontend/js/config.js.', 'info');
+      showFeedback('Reset to defaults from client/js/config.js.', 'info');
     });
   </script>
 </body>

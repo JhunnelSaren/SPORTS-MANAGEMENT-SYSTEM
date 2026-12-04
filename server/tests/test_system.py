@@ -3,21 +3,27 @@
 from __future__ import annotations
 
 import copy
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.main import AuthUser, app, get_current_user, get_db, get_optional_user
-from backend.services.scheduler import (
+_ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+if str(_ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(_ROOT_DIR))
+
+from server.main import AuthUser, app, get_current_user, get_db, get_optional_user
+from server.services.scheduler import (
     check_schedule_conflicts,
     generate_heat_matches,
     generate_round_robin_matches,
     generate_single_elimination_matches,
 )
-from backend.services.scoring_engine import (
+from server.services.scoring_engine import (
     ScoreValidationError,
     calculate_standings,
     evaluate_match_score,
@@ -511,5 +517,45 @@ def test_api_end_to_end_rbac_roster_scoring_and_csv():
         eq_id = "a1000000-0000-4000-8000-000000000001"
         assert client.post(f"/api/equipment/{eq_id}/checkout", json={"quantity": 3}).json()["available_quantity"] == 5
         assert client.post(f"/api/equipment/{eq_id}/checkin", json={"quantity": 2}).json()["available_quantity"] == 7
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_leaderboard_and_athletes_rbac_endpoints():
+    mock_db = _seed_mock_db()
+    app.dependency_overrides[get_db] = lambda: mock_db
+
+    try:
+        client = TestClient(app)
+
+        # Unauthenticated access to athletes endpoint must fail cleanly with 401
+        r_unauth = client.get("/api/athletes")
+        assert r_unauth.status_code == 401
+
+        # Standings for race sport remains accessible and returns leaderboard shape
+        r_lb = client.get("/api/standings/b0000000-0000-4000-8000-000000000017")
+        assert r_lb.status_code == 200
+        assert r_lb.json()["mode"] == "leaderboard"
+
+        # Leaderboard standings also handles calculate_standings helper directly
+        lb = calculate_standings(
+            sport=mock_db.store["sports"][2],
+            teams=[],
+            matches=[
+                {
+                    "id": "m-race-1",
+                    "status": "completed",
+                    "score_details": {
+                        "entries": [
+                            {"athlete_id": "e0000000-0000-4000-8000-000000000001", "name": "Rafael Mendoza", "placement": 1, "points_awarded": 10, "result_display": "10.82s"},
+                        ]
+                    },
+                }
+            ],
+            participants=[],
+            athletes_by_id={},
+        )
+        assert lb["rows"][0]["name"] == "Rafael Mendoza"
+        assert lb["rows"][0]["gold"] == 1
     finally:
         app.dependency_overrides.clear()

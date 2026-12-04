@@ -12,7 +12,6 @@ import httpx
 from dotenv import load_dotenv
 from postgrest import SyncPostgrestClient
 
-# Load .env from project root first, then local directory if present
 _ROOT_ENV = Path(__file__).resolve().parent.parent / ".env"
 _LOCAL_ENV = Path(__file__).resolve().parent / ".env"
 if _ROOT_ENV.exists():
@@ -153,7 +152,7 @@ def is_supabase_configured() -> bool:
 def get_cors_origins() -> list[str]:
     raw = os.getenv(
         "CORS_ORIGINS",
-        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5500,http://127.0.0.1:5500,http://localhost:8080,http://127.0.0.1:8080",
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5500,http://127.0.0.1:5500,http://localhost:8080,http://127.0.0.1:8080",
     )
     origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
     return origins or ["*"]

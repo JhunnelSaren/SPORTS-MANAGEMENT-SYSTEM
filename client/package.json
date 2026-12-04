@@ -1,0 +1,10 @@
+{
+  "name": "sports-management-client",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Modular Vanilla ES6+ client frontend for Sports Management System",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "start": "node dev.mjs"
+  }
+}
