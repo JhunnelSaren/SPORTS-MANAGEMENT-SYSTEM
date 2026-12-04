@@ -1,5 +1,5 @@
 /**
- * Module 11: CSV Reports & Exports
+ * Module 11: Reports & Spreadsheet Downloads (client/reports.html)
  */
 
 import { state } from '../state.js';
@@ -11,15 +11,24 @@ export function renderReportsView() {
   viewContainer.innerHTML = `
     <div class="view-header">
       <div>
-        <h1>Reports &amp; CSV Exports</h1>
-        <p class="muted">Download clean CSV spreadsheets generated directly by the FastAPI reporting engine.</p>
+        <h1>Download Reports (CSV)</h1>
+        <p class="muted">Export ready-to-print spreadsheets that open directly in Excel or Google Sheets.</p>
       </div>
     </div>
 
     <div class="card-grid">
       <article class="card">
-        <h2 style="margin:0; font-size:1.1rem;">Standings &amp; Medal Tally CSV</h2>
-        <p class="small muted">Exports Wins, Losses, Draws, Points Differential, or Track/Aquatics Medal Rankings for a sport.</p>
+        <span class="badge badge-success" style="align-self:flex-start;">Overall Points Matrix</span>
+        <h2 style="margin:0; font-size:1.1rem;">ACLC Palaro Overall Tabulation CSV</h2>
+        <p class="small muted">Exports every Major, Minor, and Swimming event alongside total points &amp; rank per House.</p>
+        <div class="card-actions">
+          <button type="button" id="rep-dl-tabulation" class="btn btn-primary">Download Palaro Sheet CSV</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2 style="margin:0; font-size:1.1rem;">Single-Sport Standings CSV</h2>
+        <p class="small muted">Exports Wins, Losses, Draws, Point Differential, or Track/Aquatics Medal Rankings.</p>
         <div class="field">
           <label for="rep-standings-sport">Select Sport</label>
           <select id="rep-standings-sport">
@@ -32,8 +41,8 @@ export function renderReportsView() {
       </article>
 
       <article class="card">
-        <h2 style="margin:0; font-size:1.1rem;">Tournament Match Schedule CSV</h2>
-        <p class="small muted">Exports every scheduled, live, and completed match including venue, timestamps, and winners.</p>
+        <h2 style="margin:0; font-size:1.1rem;">Game Schedule CSV</h2>
+        <p class="small muted">Exports every scheduled, live, and finished match with venue, times, and winner.</p>
         <div class="field">
           <label for="rep-sched-sport">Filter Sport (Optional)</label>
           <select id="rep-sched-sport">
@@ -47,15 +56,18 @@ export function renderReportsView() {
       </article>
 
       <article class="card">
-        <h2 style="margin:0; font-size:1.1rem;">Athletes &amp; Medical Clearance CSV</h2>
-        <p class="small muted">Exports complete athlete roster, jersey numbers, positions, medical verification, and eligibility.</p>
+        <h2 style="margin:0; font-size:1.1rem;">Players &amp; Medical List CSV</h2>
+        <p class="small muted">Exports registered players, jersey numbers, positions, and medical clearance status.</p>
         <div class="card-actions">
-          <button type="button" id="rep-dl-athletes" class="btn btn-primary">Download Athletes CSV</button>
+          <button type="button" id="rep-dl-athletes" class="btn btn-primary">Download Players CSV</button>
         </div>
       </article>
     </div>
   `;
 
+  document.getElementById('rep-dl-tabulation').addEventListener('click', () =>
+    state.api.downloadCsv('tabulation', {}).catch((err) => toast(err.message, 'error'))
+  );
   document.getElementById('rep-dl-standings').addEventListener('click', () =>
     state.api.downloadCsv('standings', { sport_id: document.getElementById('rep-standings-sport').value })
       .catch((err) => toast(err.message, 'error'))

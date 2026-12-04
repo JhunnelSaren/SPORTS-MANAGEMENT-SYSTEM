@@ -647,6 +647,8 @@ fieldset {
   font-weight: 600;
   font-size: 0.92rem;
   text-align: start;
+  text-decoration: none;
+  border-inline-start: 3px solid transparent;
   cursor: pointer;
 }
 
@@ -658,6 +660,8 @@ fieldset {
 .nav-item-btn[aria-current="page"] {
   background: color-mix(in srgb, var(--brand) 14%, transparent);
   color: var(--brand);
+  border-inline-start-color: var(--brand);
+  font-weight: 700;
 }
 
 .app-content {
@@ -742,8 +746,17 @@ fieldset {
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 1rem;
+}
+
+.house-kpi-card .card-header-row {
+  min-block-size: 2.6rem;
+  align-items: flex-start;
+}
+
+.house-kpi-card .kpi-value {
+  margin-block-start: auto;
 }
 
 .card-grid {
@@ -1176,4 +1189,138 @@ dialog::backdrop {
   background: var(--surface);
   color: var(--brand);
   box-shadow: var(--shadow-sm);
+}
+
+/* ============================================================================
+   Beginner-Friendly Quick Actions & Palaro Tabulation Components
+   ============================================================================ */
+.quick-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.85rem;
+  margin-block-end: 1.25rem;
+}
+
+.quick-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 1rem 1.1rem;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.quick-tile:hover {
+  border-color: var(--brand);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.quick-tile-title {
+  font-weight: 700;
+  font-size: 0.98rem;
+}
+
+.tier-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem;
+  margin-block-end: 1.25rem;
+}
+
+.tier-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.tier-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.house-dot {
+  display: inline-block;
+  inline-size: 11px;
+  block-size: 11px;
+  border-radius: 999px;
+  vertical-align: middle;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1.5px light-dark(rgb(0 0 0 / 0.16), rgb(255 255 255 / 0.35));
+}
+
+.house-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.table-wrapper table.compact-matrix th,
+.table-wrapper table.compact-matrix td {
+  padding: 0.45rem 0.5rem;
+  font-size: 0.85rem;
+}
+
+.table-wrapper table.compact-matrix thead th {
+  white-space: normal;
+  font-size: 0.74rem;
+  line-height: 1.2;
+}
+
+.table-wrapper table.compact-matrix th:first-child,
+.table-wrapper table.compact-matrix td:first-child {
+  inline-size: 2rem;
+}
+
+.trend-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 180px) 1fr 90px;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+}
+
+.trend-track {
+  block-size: 14px;
+  background: var(--surface-alt);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.trend-fill {
+  block-size: 100%;
+  border-radius: 999px;
+}
+
+.summary-total-row th,
+.summary-total-row td {
+  background: color-mix(in srgb, var(--brand) 10%, var(--surface));
+  font-weight: 800;
+  border-block-start: 2px solid var(--brand);
+}
+
+.auth-switch-footer {
+  margin-block-start: 1.15rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.92rem;
+}
+
+.demo-role-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
 }

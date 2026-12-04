@@ -22,6 +22,17 @@ export function esc(value) {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * Keep dark-themed house badges (like Blackbulls #18181b) readable on dark backgrounds.
+ */
+export function houseSwatch(colorHex) {
+  const c = String(colorHex || '#2563eb').trim();
+  if (c.toLowerCase() === '#18181b') {
+    return 'light-dark(#18181b, #cbd5e1)';
+  }
+  return esc(c);
+}
+
 export function fmtDateTime(iso) {
   if (!iso) return 'TBD';
   const d = new Date(iso);

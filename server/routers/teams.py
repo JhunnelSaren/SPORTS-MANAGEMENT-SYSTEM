@@ -151,6 +151,7 @@ def create_team(
         "short_code": (body.short_code or re.sub(r"[^A-Za-z0-9]", "", body.name)[:4]).upper(),
         "division": body.division,
         "coach_id": coach_id,
+        "delegation_id": str(body.delegation_id) if body.delegation_id else None,
         "logo_url": body.logo_url,
         "status": initial_status,
     }

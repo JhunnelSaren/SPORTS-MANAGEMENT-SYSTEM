@@ -27,6 +27,7 @@ if __package__:
         scoring,
         sports,
         standings,
+        tabulation,
         teams,
         venues,
     )
@@ -52,6 +53,7 @@ else:
         scoring,
         sports,
         standings,
+        tabulation,
         teams,
         venues,
     )
@@ -80,6 +82,7 @@ for module in (
     matches,
     scoring,
     standings,
+    tabulation,
     equipment,
     announcements,
     reports,

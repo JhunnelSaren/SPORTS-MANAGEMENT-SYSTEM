@@ -2,6 +2,7 @@
  * Module 7: Dynamic Live Scoring Console & Sport-Adaptive Score Entry Modal
  */
 
+import { SCORING_TYPE_LABELS } from '../config.js';
 import { can, getAthlete, getSport, getTeam, getVenue, loadAllData, refreshCurrentView, state } from '../state.js';
 import {
   closeModal,
@@ -26,8 +27,8 @@ export function renderScoringView() {
   viewContainer.innerHTML = `
     <div class="view-header">
       <div>
-        <h1>Dynamic Live Scoring Console</h1>
-        <p class="muted">Adapts score input controls to each sport's scoring model and saves breakdowns to PostgreSQL JSONB.</p>
+        <h1>Live Scoreboard Entry</h1>
+        <p class="muted">Pick any scheduled or live game and click Enter Score — the scorecard adapts to each sport automatically.</p>
       </div>
       <select id="scoring-sport-filter" aria-label="Filter scoring console by sport" style="max-inline-size:260px;">
         <option value="">All Sports</option>
@@ -59,7 +60,7 @@ export function renderScoringView() {
               ${esc(formatScoreSummary(m, sp))}
             </div>
             <div class="card-actions">
-              <span class="badge badge-neutral">${esc(sp?.scoring_type || '')}</span>
+              <span class="badge badge-neutral">${esc(SCORING_TYPE_LABELS[sp?.scoring_type] || sp?.scoring_type || '')}</span>
               ${can('admin', 'scorekeeper')
                 ? `<button type="button" class="btn btn-primary btn-sm" style="margin-inline-start:auto;" data-action="open-score-modal" data-match-id="${esc(m.id)}">Enter Score</button>`
                 : ''}

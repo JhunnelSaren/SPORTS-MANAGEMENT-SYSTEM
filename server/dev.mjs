@@ -37,12 +37,18 @@ function listPythonCandidates() {
   if (process.platform === 'win32' && process.env.APPDATA) {
     const uvPyRoot = path.join(process.env.APPDATA, 'uv', 'python');
     if (fs.existsSync(uvPyRoot)) {
-      for (const entry of fs.readdirSync(uvPyRoot, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
-          const candidate = path.join(uvPyRoot, entry.name, 'python.exe');
-          if (fs.existsSync(candidate)) {
-            list.push(candidate);
-          }
+      const uvEntries = fs
+        .readdirSync(uvPyRoot, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && !e.isSymbolicLink() && /^cpython-\d+\.\d+\.\d+/i.test(e.name))
+        .sort((a, b) => {
+          const a313 = a.name.startsWith('cpython-3.13.') ? 0 : 1;
+          const b313 = b.name.startsWith('cpython-3.13.') ? 0 : 1;
+          return a313 - b313 || b.name.localeCompare(a.name, undefined, { numeric: true });
+        });
+      for (const entry of uvEntries) {
+        const candidate = path.join(uvPyRoot, entry.name, 'python.exe');
+        if (fs.existsSync(candidate)) {
+          list.push(candidate);
         }
       }
     }
@@ -59,7 +65,7 @@ function findWorkingPython(env) {
       env,
       stdio: 'pipe',
       encoding: 'utf-8',
-      timeout: 8000,
+      timeout: 15000,
     });
     if (!probe.error && probe.status === 0) {
       return bin;

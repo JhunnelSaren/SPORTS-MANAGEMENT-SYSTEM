@@ -51,6 +51,7 @@ SPORTS MANAGEMENT SYSTEM/
 │   │   ├── scoring.py
 │   │   ├── sports.py
 │   │   ├── standings.py
+│   │   ├── tabulation.py             # School Palaro Major/Minor/Swimming point matrix API
 │   │   ├── teams.py
 │   │   └── venues.py
 │   ├── services/
@@ -58,32 +59,36 @@ SPORTS MANAGEMENT SYSTEM/
 │   │   └── scoring_engine.py         # Dynamic score validator & standings calculator
 │   └── tests/
 │       └── test_system.py            # Unit & FastAPI integration tests
-└── client/                           # Modular ES6+ Frontend (`cd client && npm run dev`)
+└── client/                           # 1 HTML File per Module (`cd client && npm run dev`)
     ├── package.json
     ├── dev.mjs                       # Zero-dependency static dev server (`127.0.0.1:5500`)
-    ├── index.html                    # Login / Register & Role-based Auth Switcher
-    ├── dashboard.html                # SPA shell hosting all 11 operational modules
+    ├── index.html                    # Smart entry router -> login.html or dashboard.html
+    ├── login.html                    # Dedicated Sign In & 1-click Demo launcher
+    ├── register.html                 # Dedicated Account Registration page
+    ├── dashboard.html                # Beginner-friendly Home Overview & Quick Actions
+    ├── tabulation.html               # School Palaro Overall Points Matrix (Major/Minor/Swim)
+    ├── scoring.html                  # Live Scoreboard Entry
+    ├── schedule.html                 # Game Schedule, Bracket Tree & Heat Lanes
+    ├── standings.html                # Single-Sport Standings & Medal Leaderboards
+    ├── teams.html                    # Teams, School Houses & Rosters
+    ├── athletes.html                 # Players & Medical Clearance
+    ├── sports.html                   # Sports Catalog & Palaro Point Tiers
+    ├── venues.html                   # Venues & Courts
+    ├── equipment.html                # Equipment Inventory & Borrowing Logs
+    ├── announcements.html            # Tournament Announcements
+    ├── reports.html                  # Download CSV Reports (Tabulation, Standings, Schedule)
     ├── css/
     │   └── styles.css                # Responsive light/dark theme, tables & dialogs
     └── js/
         ├── config.js                 # Supabase URL, Anon Key & FastAPI base URL
         ├── auth.js                   # Supabase Auth session & RBAC helpers
+        ├── demo-palaro.js            # Demo data for Palaro 2026 Major/Minor/Swim matrix
         ├── api.js                    # FastAPI & Supabase Storage wrappers
         ├── state.js                  # Shared reactive store & lookup selectors
         ├── ui.js                     # XSS-safe helpers, modals, toasts & match rows
-        ├── app.js                    # View router & action dispatch
-        └── modules/                  # One ES6 module per dashboard view
-            ├── announcements.js
-            ├── athletes.js
-            ├── dashboard.js
-            ├── equipment.js
-            ├── reports.js
-            ├── schedule.js
-            ├── scoring.js
-            ├── sports.js
-            ├── standings.js
-            ├── teams.js
-            └── venues.js
+        ├── shell.js                  # Shared navigation links & page chrome controller
+        ├── pages/                    # Auth page scripts (login.js, register.js, auth-shared.js)
+        └── modules/                  # One ES6 module per feature HTML page
 ```
 
 ---

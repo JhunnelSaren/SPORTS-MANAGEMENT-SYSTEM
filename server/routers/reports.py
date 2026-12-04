@@ -17,6 +17,7 @@ if __package__ and "." in __package__:
     from .athletes import list_athletes
     from .matches import list_matches
     from .standings import get_sport_standings
+    from .tabulation import PALARO_POINT_SYSTEMS, build_tabulation_summary
 else:
     _SERVER_DIR = str(Path(__file__).resolve().parent.parent)
     if _SERVER_DIR not in sys.path:
@@ -25,6 +26,7 @@ else:
     from routers.athletes import list_athletes
     from routers.matches import list_matches
     from routers.standings import get_sport_standings
+    from routers.tabulation import PALARO_POINT_SYSTEMS, build_tabulation_summary
 
 router = APIRouter(tags=["reports"])
 
@@ -157,3 +159,29 @@ def export_athletes_csv(
         for a in athletes
     ]
     return _csv_stream_response("athletes-roster.csv", headers, rows)
+
+
+@router.get("/api/reports/tabulation.csv")
+def export_tabulation_csv(
+    tournament_id: Optional[UUID] = Query(None),
+    db: Any = Depends(get_db),
+) -> StreamingResponse:
+    summary = build_tabulation_summary(db, tournament_id=tournament_id)
+    delegations = summary["delegations"]
+    headers = ["Category", "Sports Event", *[d["name"] for d in delegations]]
+
+    rows: list[list[Any]] = []
+    for ev in summary["events"]:
+        tier_label = PALARO_POINT_SYSTEMS.get(ev["event_tier"], {}).get("label", ev["event_tier"]).upper()
+        scores = ev.get("scores") or {}
+        row = [
+            tier_label,
+            ev["name"],
+            *[scores.get(str(d["id"]), {}).get("points", "") or "" for d in delegations],
+        ]
+        rows.append(row)
+
+    by_id = {str(r["delegation_id"]): r for r in summary["leaderboard"]}
+    rows.append(["SUMMARY", "TOTAL POINTS", *[by_id.get(str(d["id"]), {}).get("total_points", 0) for d in delegations]])
+    rows.append(["SUMMARY", "OVERALL RANK", *[by_id.get(str(d["id"]), {}).get("rank", "") for d in delegations]])
+    return _csv_stream_response("palaro-overall-tabulation.csv", headers, rows)

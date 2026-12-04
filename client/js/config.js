@@ -59,42 +59,80 @@ export function isSupabaseConfigured() {
   );
 }
 
+export const PALARO_TIER_META = {
+  major: {
+    label: 'Major Event',
+    badgeClass: 'badge-danger',
+    champion: 100,
+    first: 75,
+    second: 50,
+    third: 25,
+    hint: 'Champion 100 · 1st 75 · 2nd 50 · 3rd 25',
+  },
+  minor: {
+    label: 'Minor Event',
+    badgeClass: 'badge-brand',
+    champion: 50,
+    first: 35,
+    second: 25,
+    third: 15,
+    hint: 'Champion 50 · 1st 35 · 2nd 25 · 3rd 15',
+  },
+  swimming: {
+    label: 'Swimming',
+    badgeClass: 'badge-accent',
+    champion: 30,
+    first: 20,
+    second: 10,
+    third: 5,
+    hint: 'Champion 30 · 1st 20 · 2nd 10 · 3rd 5',
+  },
+};
+
+export const PLACEMENT_LABELS = {
+  champion: 'Champion (1st)',
+  first: '1st Runner-Up (2nd)',
+  second: '2nd Runner-Up (3rd)',
+  third: '3rd Runner-Up (4th)',
+  custom: 'Custom / Combined Pts',
+};
+
 export const SPORT_CATEGORY_LABELS = {
-  team_ball_net: 'Team & Ball / Net',
-  individual_dual_combat: 'Individual & Dual Racket / Combat',
-  timed_measured_race: 'Timed, Measured & Race',
-  mind_judged_esports: 'Mind, Judged & Esports',
+  team_ball_net: 'Team & Ball Sports',
+  individual_dual_combat: 'Racket & Combat Sports',
+  timed_measured_race: 'Track, Swimming & Races',
+  mind_judged_esports: 'Mind Games, Dance & Esports',
 };
 
 export const SCORING_TYPE_LABELS = {
-  points: 'Points / Period Totals',
-  sets: 'Sets / Games',
-  rounds: 'Combat Rounds & Decision',
-  time_asc: 'Race Time (Lowest Wins)',
-  distance_desc: 'Distance / Height (Highest Wins)',
-  match_points: 'Match Points / Series',
-  judged_score: 'Judged Criteria Score',
+  points: 'Total Points (e.g. Basketball, Football)',
+  sets: 'Best of Sets (e.g. Volleyball, Badminton)',
+  rounds: 'Rounds Score (e.g. Boxing, Taekwondo)',
+  time_asc: 'Race Time — Fastest Wins (e.g. Swimming, 100m)',
+  distance_desc: 'Distance / Height — Farthest Wins',
+  match_points: 'Win/Draw Points or Series (Chess, Esports)',
+  judged_score: 'Judges Score (Dance, Pageant, Parade)',
 };
 
 export const ROLE_META = {
   admin: {
-    label: 'Admin',
+    label: 'Organizer (Admin)',
     badgeClass: 'badge-danger',
-    summary: 'Full system control: configure sports, venues, schedules, brackets, athletes, users, equipment & announcements.',
+    summary: 'Full access: manage events, teams, players, schedules, scores, overall points, and announcements.',
   },
   coach: {
     label: 'Coach',
     badgeClass: 'badge-brand',
-    summary: 'Manage team rosters, register athletes, toggle readiness, and check out team equipment.',
+    summary: 'Add players to teams, check medical clearances, and borrow equipment.',
   },
   scorekeeper: {
     label: 'Scorekeeper',
     badgeClass: 'badge-accent',
-    summary: 'Enter live sport-specific scores, race times, judged criteria, finalize matches, and log equipment use.',
+    summary: 'Enter game scores, race times, and Palaro event placements & points.',
   },
   athlete: {
-    label: 'Athlete',
+    label: 'Athlete / Viewer',
     badgeClass: 'badge-success',
-    summary: 'View schedules, brackets, heat lanes, live scores, standings, medal tallies, and team announcements.',
+    summary: 'Check upcoming schedules, live scores, team standings, and announcements.',
   },
 };

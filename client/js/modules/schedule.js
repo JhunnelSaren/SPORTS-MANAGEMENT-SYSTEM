@@ -237,6 +237,13 @@ export function renderScheduleView() {
     ${contentHtml}
   `;
 
+  document.querySelectorAll('[data-sched-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.filters.scheduleDisplay = btn.dataset.schedMode;
+      renderScheduleView();
+    });
+  });
+
   document.getElementById('sched-sport-filter').addEventListener('change', (e) => {
     state.filters.scheduleSportId = e.target.value;
     renderScheduleView();

@@ -48,6 +48,11 @@ def create_sport(
     if existing.data:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Sport '{body.name}' already exists.")
 
+    default_scales = {
+        "major": {"champion": 100, "first": 75, "second": 50, "third": 25},
+        "minor": {"champion": 50, "first": 35, "second": 25, "third": 15},
+        "swimming": {"champion": 30, "first": 20, "second": 10, "third": 5},
+    }
     payload = {
         "name": body.name.strip(),
         "slug": slug,
@@ -58,6 +63,8 @@ def create_sport(
         "max_players": body.max_players,
         "divisions": body.divisions,
         "rules_config": body.rules_config,
+        "event_tier": body.event_tier,
+        "point_scale": body.point_scale or default_scales.get(body.event_tier, default_scales["minor"]),
         "is_active": body.is_active,
         "created_by": user.id,
     }

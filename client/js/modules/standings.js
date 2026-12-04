@@ -76,10 +76,13 @@ export async function renderStandingsView() {
   viewContainer.innerHTML = `
     <div class="view-header">
       <div>
-        <h1>Automated Standings &amp; Leaderboards</h1>
-        <p class="muted">Calculated dynamically from finalized matches, set/point differentials, and heat medals.</p>
+        <h1>Single-Sport Standings &amp; Medals</h1>
+        <p class="muted">Automatically updated whenever matches are finalized. For overall House totals across all events, check the <a href="./tabulation.html">Palaro Points Sheet</a>.</p>
       </div>
-      <button type="button" class="btn btn-primary" data-action="export-standings-csv">Download Standings CSV</button>
+      <div class="toolbar">
+        <a href="./tabulation.html" class="btn btn-secondary">Palaro Points Sheet &rarr;</a>
+        <button type="button" class="btn btn-primary" data-action="export-standings-csv">Download Standings CSV</button>
+      </div>
     </div>
 
     <div class="toolbar">

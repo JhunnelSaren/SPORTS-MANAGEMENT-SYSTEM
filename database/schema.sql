@@ -1231,3 +1231,270 @@ VALUES
         false
     )
 ON CONFLICT (id) DO NOTHING;
+
+
+-- ----------------------------------------------------------------------------
+-- 12. SCHOOL PALARO POINT SYSTEMS, DELEGATIONS & OVERALL TABULATION MATRIX
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.sports
+    ADD COLUMN IF NOT EXISTS event_tier text NOT NULL DEFAULT 'minor'
+        CHECK (event_tier IN ('major', 'minor', 'swimming'));
+
+ALTER TABLE public.sports
+    ADD COLUMN IF NOT EXISTS point_scale jsonb NOT NULL
+        DEFAULT '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb;
+
+CREATE TABLE IF NOT EXISTS public.delegations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tournament_id uuid NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
+    name text NOT NULL,
+    short_code text NOT NULL,
+    color_hex text NOT NULL DEFAULT '#2563eb',
+    display_order integer NOT NULL DEFAULT 1,
+    is_active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tournament_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_delegations_tournament ON public.delegations(tournament_id, display_order);
+
+ALTER TABLE public.teams
+    ADD COLUMN IF NOT EXISTS delegation_id uuid REFERENCES public.delegations(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_teams_delegation ON public.teams(delegation_id);
+
+CREATE TABLE IF NOT EXISTS public.palaro_events (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tournament_id uuid NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
+    sport_id uuid REFERENCES public.sports(id) ON DELETE SET NULL,
+    name text NOT NULL,
+    event_tier text NOT NULL CHECK (event_tier IN ('major', 'minor', 'swimming')),
+    point_scale jsonb NOT NULL DEFAULT '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb,
+    event_order integer NOT NULL DEFAULT 1,
+    status text NOT NULL DEFAULT 'completed' CHECK (status IN ('upcoming', 'live', 'completed')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tournament_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_palaro_events_tournament ON public.palaro_events(tournament_id, event_order);
+CREATE INDEX IF NOT EXISTS idx_palaro_events_sport ON public.palaro_events(sport_id);
+
+CREATE TABLE IF NOT EXISTS public.palaro_scores (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id uuid NOT NULL REFERENCES public.palaro_events(id) ON DELETE CASCADE,
+    delegation_id uuid NOT NULL REFERENCES public.delegations(id) ON DELETE CASCADE,
+    placement text CHECK (placement IS NULL OR placement IN ('champion', 'first', 'second', 'third', 'custom')),
+    points numeric(8,2) NOT NULL DEFAULT 0 CHECK (points >= 0),
+    notes text,
+    updated_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (event_id, delegation_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_palaro_scores_event ON public.palaro_scores(event_id);
+CREATE INDEX IF NOT EXISTS idx_palaro_scores_delegation ON public.palaro_scores(delegation_id);
+CREATE INDEX IF NOT EXISTS idx_palaro_scores_updated_by ON public.palaro_scores(updated_by);
+
+DROP TRIGGER IF EXISTS trg_palaro_scores_updated_at ON public.palaro_scores;
+CREATE TRIGGER trg_palaro_scores_updated_at
+    BEFORE UPDATE ON public.palaro_scores
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+GRANT SELECT ON public.delegations, public.palaro_events, public.palaro_scores TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.delegations, public.palaro_events, public.palaro_scores TO authenticated;
+
+ALTER TABLE public.delegations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.palaro_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.palaro_scores ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "delegations_read_all" ON public.delegations;
+CREATE POLICY "delegations_read_all" ON public.delegations
+    FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "delegations_admin_insert" ON public.delegations;
+CREATE POLICY "delegations_admin_insert" ON public.delegations
+    FOR INSERT TO authenticated WITH CHECK (private.current_user_role() = 'admin');
+DROP POLICY IF EXISTS "delegations_admin_update" ON public.delegations;
+CREATE POLICY "delegations_admin_update" ON public.delegations
+    FOR UPDATE TO authenticated
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
+DROP POLICY IF EXISTS "delegations_admin_delete" ON public.delegations;
+CREATE POLICY "delegations_admin_delete" ON public.delegations
+    FOR DELETE TO authenticated USING (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "palaro_events_read_all" ON public.palaro_events;
+CREATE POLICY "palaro_events_read_all" ON public.palaro_events
+    FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "palaro_events_admin_insert" ON public.palaro_events;
+CREATE POLICY "palaro_events_admin_insert" ON public.palaro_events
+    FOR INSERT TO authenticated WITH CHECK (private.current_user_role() = 'admin');
+DROP POLICY IF EXISTS "palaro_events_admin_update" ON public.palaro_events;
+CREATE POLICY "palaro_events_admin_update" ON public.palaro_events
+    FOR UPDATE TO authenticated
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
+DROP POLICY IF EXISTS "palaro_events_admin_delete" ON public.palaro_events;
+CREATE POLICY "palaro_events_admin_delete" ON public.palaro_events
+    FOR DELETE TO authenticated USING (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "palaro_scores_read_all" ON public.palaro_scores;
+CREATE POLICY "palaro_scores_read_all" ON public.palaro_scores
+    FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "palaro_scores_staff_insert" ON public.palaro_scores;
+CREATE POLICY "palaro_scores_staff_insert" ON public.palaro_scores
+    FOR INSERT TO authenticated WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
+DROP POLICY IF EXISTS "palaro_scores_staff_update" ON public.palaro_scores;
+CREATE POLICY "palaro_scores_staff_update" ON public.palaro_scores
+    FOR UPDATE TO authenticated
+    USING (private.current_user_role() IN ('admin', 'scorekeeper'))
+    WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
+DROP POLICY IF EXISTS "palaro_scores_admin_delete" ON public.palaro_scores;
+CREATE POLICY "palaro_scores_admin_delete" ON public.palaro_scores
+    FOR DELETE TO authenticated USING (private.current_user_role() = 'admin');
+
+UPDATE public.tournaments
+SET name = 'ACLC Palaro 2026 Sports Festival',
+    description = 'School Palaro & multi-sport championship with Major (100/75/50/25), Minor (50/35/25/15), and Swimming (30/20/10/5) pointing.'
+WHERE id = 'a0000000-0000-4000-8000-000000000001';
+
+UPDATE public.sports
+SET event_tier = 'major',
+    point_scale = '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb
+WHERE slug IN ('basketball', '3x3-basketball', 'volleyball', 'sepak-takraw', 'dancesport', 'esports-mlbb', 'esports-valorant', 'esports-dota-2');
+
+UPDATE public.sports
+SET event_tier = 'swimming',
+    point_scale = '{"champion": 30, "first": 20, "second": 10, "third": 5}'::jsonb
+WHERE slug = 'swimming';
+
+INSERT INTO public.sports (id, name, slug, category, participant_type, scoring_type, min_players, max_players, divisions, rules_config, event_tier, point_scale)
+VALUES
+    ('b0000000-0000-4000-8000-000000000028', 'Pickleball', 'pickleball', 'individual_dual_combat', 'doubles', 'sets', 1, 2, '["Men''s", "Women''s", "Mixed"]'::jsonb, '{"best_of_sets": 3, "points_per_set": 11, "win_by": 2, "win_points": 2, "loss_points": 0}'::jsonb, 'minor', '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb),
+    ('b0000000-0000-4000-8000-000000000029', 'Billiards', 'billiards', 'individual_dual_combat', 'individual', 'sets', 1, 2, '["Men''s Single", "Women''s Single", "Men''s Double", "Women''s Double"]'::jsonb, '{"best_of_sets": 5, "points_per_set": 1, "win_by": 1, "win_points": 2, "loss_points": 0}'::jsonb, 'minor', '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb),
+    ('b0000000-0000-4000-8000-000000000030', 'Esports - CODM', 'esports-codm', 'mind_judged_esports', 'team', 'match_points', 5, 6, '["Open Varsity"]'::jsonb, '{"format": "series_maps", "best_of": 3, "map_label": "Map", "win_points": 3, "loss_points": 0}'::jsonb, 'major', '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb),
+    ('b0000000-0000-4000-8000-000000000031', 'Mass Dance & Hiphop', 'mass-dance-hiphop', 'mind_judged_esports', 'team', 'judged_score', 6, 30, '["Mass Dance", "HIPHOP", "Dance 3rd Kind"]'::jsonb, '{"criteria": ["Choreography", "Synchronization", "Energy & Stage Presence", "Costume & Theme"], "max_score": 25}'::jsonb, 'major', '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb),
+    ('b0000000-0000-4000-8000-000000000032', 'Laro ng Lahi & Cultural Events', 'laro-ng-lahi', 'mind_judged_esports', 'team', 'judged_score', 1, 20, '["Laro ng Lahi", "Pageant", "Vocal", "Parade & Banner"]'::jsonb, '{"criteria": ["Performance", "Teamwork", "Presentation"], "max_score": 10}'::jsonb, 'minor', '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb)
+ON CONFLICT (slug) DO UPDATE
+    SET event_tier = EXCLUDED.event_tier,
+        point_scale = EXCLUDED.point_scale,
+        divisions = EXCLUDED.divisions,
+        rules_config = EXCLUDED.rules_config;
+
+INSERT INTO public.delegations (id, tournament_id, name, short_code, color_hex, display_order)
+VALUES
+    ('d1000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'Red Phoenix', 'RPX', '#dc2626', 1),
+    ('d1000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'White Eagles', 'WEG', '#64748b', 2),
+    ('d1000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'Blackbulls', 'BBL', '#18181b', 3),
+    ('d1000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001', 'Golden Dragons', 'GDR', '#d97706', 4)
+ON CONFLICT (id) DO NOTHING;
+
+WITH raw_events (ord, tier, name, rp, we, bb, gd) AS (
+    VALUES
+        (1, 'major', 'Basketball Men & 3x3 Mens', 125, 50, 175, 150),
+        (2, 'major', 'Basketball Women', 50, 75, 25, 100),
+        (3, 'major', 'Volleyball Men', 75, 100, 25, 50),
+        (4, 'major', 'Volleyball Women', 50, 75, 25, 100),
+        (5, 'major', 'Sepak Takraw Men', 75, 100, 50, 25),
+        (6, 'major', 'Sepak Takraw Women', 25, 75, 50, 100),
+        (7, 'major', 'E-Sports - DOTA 2 Men', 100, 25, 75, 50),
+        (8, 'major', 'E-Sports - Mobile Legends Men', 25, 100, 75, 50),
+        (9, 'major', 'E-Sports - Mobile Legends Women', 100, 0, 50, 75),
+        (10, 'major', 'E-Sports - Mobile Legends Mixed', 100, 50, 75, 25),
+        (11, 'major', 'E-Sports - CODM', 100, 75, 25, 50),
+        (12, 'major', 'Mass Dance', 25, 50, 100, 75),
+        (13, 'major', 'Dance Sport Men and Women', 75, 50, 100, 0),
+        (14, 'major', 'MR. ACLC PALARO 2026', 0, 0, 175, 50),
+        (15, 'major', 'MS. ACLC PALARO 2026', 0, 50, 100, 75),
+        (16, 'major', 'HIPHOP', 100, 50, 75, 25),
+        (17, 'major', 'Dance 3rd Kind', 0, 75, 100, 50),
+        (18, 'minor', 'Badminton Men Single', 35, 50, 25, 15),
+        (19, 'minor', 'Badminton Women Single', 50, 25, 35, 15),
+        (20, 'minor', 'Badminton Men Double', 25, 50, 15, 35),
+        (21, 'minor', 'Badminton Women Double', 50, 15, 35, 25),
+        (22, 'minor', 'Table Tennis Men Single', 50, 25, 15, 35),
+        (23, 'minor', 'Table Tennis Women Single', 25, 15, 50, 35),
+        (24, 'minor', 'Table Tennis Mixed Double', 50, 15, 35, 25),
+        (25, 'minor', 'Table Tennis Men Double', 50, 15, 25, 35),
+        (26, 'minor', 'Table Tennis Women Double', 35, 15, 25, 50),
+        (27, 'minor', 'Pickleball Mens', 15, 50, 25, 35),
+        (28, 'minor', 'Pickleball Womens', 15, 50, 25, 35),
+        (29, 'minor', 'Chess Men', 15, 25, 50, 35),
+        (30, 'minor', 'Chess Women', 25, 15, 35, 50),
+        (31, 'minor', 'Billiards Men Single', 25, 50, 15, 35),
+        (32, 'minor', 'Billiards Women Single', 25, 50, 35, 15),
+        (33, 'minor', 'Billiards Men Double', 25, 0, 50, 35),
+        (34, 'minor', 'Billiards Women Double', 35, 50, 25, 15),
+        (35, 'swimming', 'Swimming - Butterfly Men 50M', 10, 5, 20, 30),
+        (36, 'swimming', 'Swimming - Butterfly Women 50M', 20, 10, 5, 30),
+        (37, 'swimming', 'Swimming - Backstroke Men 50M', 0, 0, 0, 30),
+        (38, 'swimming', 'Swimming - Backstroke Women 50M', 20, 10, 0, 30),
+        (39, 'swimming', 'Swimming - Freestyle Men 50M', 5, 20, 10, 30),
+        (40, 'swimming', 'Swimming - Freestyle Women 50M', 20, 5, 10, 30),
+        (41, 'swimming', 'Swimming - Breaststroke Men 50M', 0, 20, 0, 30),
+        (42, 'swimming', 'Swimming - Breaststroke Women 50M', 20, 0, 0, 30),
+        (43, 'minor', 'Raising of Banners', 35, 25, 15, 50),
+        (44, 'minor', 'Most Cohesive Team', 15, 35, 50, 25),
+        (45, 'minor', 'Best in Uniform', 25, 35, 50, 15),
+        (46, 'minor', 'Best in Banner Design', 25, 35, 50, 15),
+        (47, 'minor', 'Best in Cosplay', 35, 50, 25, 15),
+        (48, 'minor', 'Best in Team Parade', 10, 35, 50, 25),
+        (49, 'minor', 'Vocal Solo', 25, 15, 35, 50),
+        (50, 'minor', 'Vocal Duo', 35, 15, 25, 50),
+        (51, 'minor', 'MUSE', 25, 15, 50, 35),
+        (52, 'minor', 'LARO NG LAHI', 60, 60, 50, 30)
+),
+upserted_events AS (
+    INSERT INTO public.palaro_events (tournament_id, name, event_tier, point_scale, event_order, status)
+    SELECT
+        'a0000000-0000-4000-8000-000000000001'::uuid,
+        r.name,
+        r.tier,
+        CASE r.tier
+            WHEN 'major' THEN '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb
+            WHEN 'swimming' THEN '{"champion": 30, "first": 20, "second": 10, "third": 5}'::jsonb
+            ELSE '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb
+        END,
+        r.ord,
+        'completed'
+    FROM raw_events r
+    ON CONFLICT (tournament_id, name) DO UPDATE
+        SET event_tier = EXCLUDED.event_tier,
+            point_scale = EXCLUDED.point_scale,
+            event_order = EXCLUDED.event_order
+    RETURNING id, name, event_tier
+),
+score_rows AS (
+    SELECT e.id AS event_id, e.event_tier, 'd1000000-0000-4000-8000-000000000001'::uuid AS delegation_id, r.rp AS pts FROM upserted_events e JOIN raw_events r ON r.name = e.name
+    UNION ALL
+    SELECT e.id, e.event_tier, 'd1000000-0000-4000-8000-000000000002'::uuid, r.we FROM upserted_events e JOIN raw_events r ON r.name = e.name
+    UNION ALL
+    SELECT e.id, e.event_tier, 'd1000000-0000-4000-8000-000000000003'::uuid, r.bb FROM upserted_events e JOIN raw_events r ON r.name = e.name
+    UNION ALL
+    SELECT e.id, e.event_tier, 'd1000000-0000-4000-8000-000000000004'::uuid, r.gd FROM upserted_events e JOIN raw_events r ON r.name = e.name
+)
+INSERT INTO public.palaro_scores (event_id, delegation_id, placement, points)
+SELECT
+    s.event_id,
+    s.delegation_id,
+    CASE
+        WHEN s.pts = 0 THEN NULL
+        WHEN s.event_tier = 'major' AND s.pts = 100 THEN 'champion'
+        WHEN s.event_tier = 'major' AND s.pts = 75 THEN 'first'
+        WHEN s.event_tier = 'major' AND s.pts = 50 THEN 'second'
+        WHEN s.event_tier = 'major' AND s.pts = 25 THEN 'third'
+        WHEN s.event_tier = 'minor' AND s.pts = 50 THEN 'champion'
+        WHEN s.event_tier = 'minor' AND s.pts = 35 THEN 'first'
+        WHEN s.event_tier = 'minor' AND s.pts = 25 THEN 'second'
+        WHEN s.event_tier = 'minor' AND s.pts = 15 THEN 'third'
+        WHEN s.event_tier = 'swimming' AND s.pts = 30 THEN 'champion'
+        WHEN s.event_tier = 'swimming' AND s.pts = 20 THEN 'first'
+        WHEN s.event_tier = 'swimming' AND s.pts = 10 THEN 'second'
+        WHEN s.event_tier = 'swimming' AND s.pts = 5 THEN 'third'
+        ELSE 'custom'
+    END,
+    s.pts
+FROM score_rows s
+WHERE s.pts > 0
+ON CONFLICT (event_id, delegation_id) DO UPDATE
+    SET placement = EXCLUDED.placement,
+        points = EXCLUDED.points;

@@ -28,6 +28,7 @@ function renderTeamsGrid() {
   resultsEl.innerHTML = filtered.length
     ? filtered.map((t) => {
       const sp = getSport(t.sport_id);
+      const house = (state.tabulation?.delegations || []).find((d) => d.id === t.delegation_id);
       const minP = sp?.min_players || 1;
       const maxP = sp?.max_players || 1;
       const count = Number(t.roster_count || 0);
@@ -42,7 +43,7 @@ function renderTeamsGrid() {
                 : `<div class="avatar" aria-hidden="true">${esc((t.short_code || t.name.slice(0, 2)).toUpperCase())}</div>`}
               <div>
                 <h2 style="margin:0; font-size:1.05rem;">${esc(t.name)}</h2>
-                <span class="hint">${esc(sp?.name || 'Sport')} · ${esc(t.division)}</span>
+                <span class="hint">${esc(sp?.name || 'Sport')} · ${esc(t.division)}${house ? ` · ${esc(house.name)}` : ''}</span>
               </div>
             </div>
             ${statusBadgeHtml(t.status)}
@@ -146,6 +147,13 @@ export function openCreateTeamModal() {
             ${state.coaches.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (${esc(c.email)})</option>`).join('')}
           </select>
         </div>
+        <div class="field">
+          <label for="tm-delegation">School House / Delegation</label>
+          <select id="tm-delegation" name="delegation_id">
+            <option value="">Independent / No House</option>
+            ${(state.tabulation?.delegations || []).map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}
+          </select>
+        </div>
       </div>
 
       <div class="form-grid-2">
@@ -206,6 +214,7 @@ export function openCreateTeamModal() {
         short_code: f.short_code.value.trim() || null,
         division: f.division.value,
         coach_id: f.coach_id.value || null,
+        delegation_id: f.delegation_id?.value || null,
         logo_url: logoUrl,
         athlete_ids: selectedAthletes,
       });

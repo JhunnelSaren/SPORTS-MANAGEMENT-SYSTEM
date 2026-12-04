@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem('color-scheme');
+      document.querySelector('meta[name="color-scheme"]').content =
+        savedScheme === 'light' || savedScheme === 'dark' ? savedScheme : 'light dark';
+    } catch (e) {}
+  </script>
+  <title>Players &amp; Medical | Sports Management System</title>
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+  <div class="app-shell">
+    <aside id="app-sidebar" class="sidebar" aria-label="Primary Navigation"></aside>
+
+    <div class="app-content">
+      <header id="app-topbar" class="topbar"></header>
+
+      <main id="main-content" class="main-workspace">
+        <div id="demo-banner" class="demo-alert-bar" hidden>
+          <span>
+            <strong>Demo Mode:</strong> Changes save in this browser session while you explore.
+          </span>
+          <button type="button" id="reset-demo-btn" class="btn btn-secondary btn-sm">Reset Demo Data</button>
+        </div>
+
+        <div id="view-container">
+          <p class="muted">Loading athletes directory...</p>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="dynamic-modal" class="app-modal" closedby="any" aria-labelledby="dynamic-modal-title">
+    <div class="modal-header">
+      <h1 id="dynamic-modal-title">Modal</h1>
+      <button type="button" id="dynamic-modal-close" class="btn btn-ghost btn-sm" aria-label="Close modal">Close</button>
+    </div>
+    <div id="dynamic-modal-body" class="modal-body"></div>
+  </dialog>
+
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module">
+    import { initModulePage } from './js/shell.js';
+    import { getAthlete, state } from './js/state.js';
+    import { toast } from './js/ui.js';
+    import {
+      deleteAthleteRecord,
+      openAthleteModal,
+      renderAthletesView,
+      toggleAthleteMedical,
+    } from './js/modules/athletes.js';
+
+    initModulePage({
+      activePage: 'athletes',
+      render: renderAthletesView,
+      actions: {
+        'open-add-athlete': () => openAthleteModal(null),
+        'open-edit-athlete': (el) => openAthleteModal(getAthlete(el.dataset.athleteId)),
+        'toggle-medical': (el) => toggleAthleteMedical(el.dataset.athleteId),
+        'delete-athlete': (el) => deleteAthleteRecord(el.dataset.athleteId),
+        'export-athletes-csv': () =>
+          state.api
+            .downloadCsv('athletes', { sport_id: state.filters.athletesSportId })
+            .catch((err) => toast(err.message, 'error')),
+      },
+    });
+  </script>
+</body>
+</html>

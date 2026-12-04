@@ -1,8 +1,12 @@
 /**
- * Module 2: Dynamic Sports Catalog & "+ Add New Sport" Rule Builder
+ * Module 2: Sports Catalog & Palaro Point Tier Guide (client/sports.html)
  */
 
-import { SCORING_TYPE_LABELS, SPORT_CATEGORY_LABELS } from '../config.js';
+import {
+  PALARO_TIER_META,
+  SCORING_TYPE_LABELS,
+  SPORT_CATEGORY_LABELS,
+} from '../config.js';
 import { can, loadAllData, refreshCurrentView, state } from '../state.js';
 import { closeModal, esc, getViewContainer, openModal, toast } from '../ui.js';
 
@@ -25,28 +29,33 @@ export function renderSportsGrid() {
   });
 
   resultsEl.innerHTML = filtered.length
-    ? filtered.map((s) => `
-      <article class="card">
-        <div class="card-header-row">
-          <div>
-            <h2 style="margin:0; font-size:1.05rem;">${esc(s.name)}</h2>
-            <span class="hint">${esc(SPORT_CATEGORY_LABELS[s.category] || s.category)}</span>
+    ? filtered.map((s) => {
+      const tier = s.event_tier || 'minor';
+      const tierMeta = PALARO_TIER_META[tier] || PALARO_TIER_META.minor;
+      const scale = s.point_scale || tierMeta;
+      return `
+        <article class="card">
+          <div class="card-header-row">
+            <div>
+              <h2 style="margin:0; font-size:1.05rem;">${esc(s.name)}</h2>
+              <span class="hint">${esc(SPORT_CATEGORY_LABELS[s.category] || s.category)}</span>
+            </div>
+            <span class="badge ${tierMeta.badgeClass}">${esc(tierMeta.label)}</span>
           </div>
-          <span class="badge badge-brand">${esc(s.scoring_type)}</span>
-        </div>
-        <div class="small">
-          <strong>Participant Model:</strong> ${esc(s.participant_type)} ·
-          <strong>Roster:</strong> <span class="tabular-nums">${esc(s.min_players)}–${esc(s.max_players)}</span> players
-        </div>
-        <div class="small muted">
-          <strong>Scoring:</strong> ${esc(SCORING_TYPE_LABELS[s.scoring_type] || s.scoring_type)}
-        </div>
-        <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
-          ${(s.divisions || []).slice(0, 5).map((d) => `<span class="badge badge-neutral">${esc(d)}</span>`).join('')}
-          ${(s.divisions || []).length > 5 ? `<span class="badge badge-neutral">+${s.divisions.length - 5} more</span>` : ''}
-        </div>
-      </article>
-    `).join('')
+          <div class="small">
+            <strong>Team Size:</strong> <span class="tabular-nums">${esc(s.min_players)}–${esc(s.max_players)}</span> player(s) ·
+            <strong>Palaro Points:</strong> ${scale.champion}/${scale.first}/${scale.second}/${scale.third}
+          </div>
+          <div class="small muted">
+            <strong>Scoring Format:</strong> ${esc(SCORING_TYPE_LABELS[s.scoring_type] || s.scoring_type)}
+          </div>
+          <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+            ${(s.divisions || []).slice(0, 5).map((d) => `<span class="badge badge-neutral">${esc(d)}</span>`).join('')}
+            ${(s.divisions || []).length > 5 ? `<span class="badge badge-neutral">+${s.divisions.length - 5} more</span>` : ''}
+          </div>
+        </article>
+      `;
+    }).join('')
     : '<div class="card"><p class="muted">No sports match your search or category filter.</p></div>';
 }
 
@@ -57,8 +66,8 @@ export function renderSportsView() {
   viewContainer.innerHTML = `
     <div class="view-header">
       <div>
-        <h1>Dynamic Sports Catalog</h1>
-        <p class="muted">4 universal sport models powering rosters, scoring forms, and standings automatically.</p>
+        <h1>Sports &amp; Point Tiers</h1>
+        <p class="muted">Browse every sport's roster limits, scoring rules, and Palaro point category.</p>
       </div>
       ${can('admin') ? '<button type="button" class="btn btn-primary" data-action="open-add-sport">+ Add New Sport</button>' : ''}
     </div>
@@ -66,7 +75,7 @@ export function renderSportsView() {
     <div class="toolbar">
       <search>
         <label for="sports-search" class="visually-hidden">Search sports</label>
-        <input type="search" id="sports-search" placeholder="Search sports or scoring type..." value="${esc(state.filters.sportsSearch)}">
+        <input type="search" id="sports-search" placeholder="Search sport name..." value="${esc(state.filters.sportsSearch)}">
       </search>
       <div class="toolbar" role="group" aria-label="Filter by sport category">
         <button type="button" class="btn btn-sm ${cat === 'all' ? 'btn-primary' : 'btn-secondary'}" data-sport-cat="all">All (${state.sports.length})</button>
@@ -84,66 +93,80 @@ export function renderSportsView() {
     renderSportsGrid();
   });
 
+  document.querySelectorAll('[data-sport-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.filters.sportCategory = btn.dataset.sportCat;
+      renderSportsGrid();
+    });
+  });
+
   renderSportsGrid();
 }
 
 export function openAddSportModal() {
-  openModal('Add New Sport to Rules Engine', `
+  openModal('Add New Sport', `
     <form id="add-sport-form">
       <div class="form-grid-2">
         <div class="field">
           <label for="sp-name">Sport Name *</label>
-          <input type="text" id="sp-name" name="name" placeholder="e.g. Pickleball" required>
+          <input type="text" id="sp-name" name="name" placeholder="e.g. Dodgeball" required>
         </div>
         <div class="field">
-          <label for="sp-cat">Universal Category *</label>
+          <label for="sp-tier">Palaro Point Tier *</label>
+          <select id="sp-tier" name="event_tier" required>
+            <option value="major">Major Event (100 / 75 / 50 / 25)</option>
+            <option value="minor" selected>Minor Event (50 / 35 / 25 / 15)</option>
+            <option value="swimming">Swimming Event (30 / 20 / 10 / 5)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="sp-cat">Category *</label>
           <select id="sp-cat" name="category" required>
             ${Object.entries(SPORT_CATEGORY_LABELS).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('')}
           </select>
         </div>
         <div class="field">
-          <label for="sp-part">Participant Type *</label>
+          <label for="sp-part">Who Plays? *</label>
           <select id="sp-part" name="participant_type" required>
             <option value="team">Team</option>
-            <option value="individual">Individual</option>
+            <option value="individual">Single Player (1v1)</option>
             <option value="doubles">Doubles / Pair</option>
           </select>
         </div>
         <div class="field">
-          <label for="sp-score">Scoring Type *</label>
+          <label for="sp-score">How is it Scored? *</label>
           <select id="sp-score" name="scoring_type" required>
-            ${Object.entries(SCORING_TYPE_LABELS).map(([k, v]) => `<option value="${esc(k)}">${esc(v)} (${esc(k)})</option>`).join('')}
+            ${Object.entries(SCORING_TYPE_LABELS).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('')}
           </select>
         </div>
         <div class="field">
-          <label for="sp-min">Min Players *</label>
+          <label for="sp-min">Min Players per Team *</label>
           <input type="number" id="sp-min" name="min_players" min="1" max="100" value="1" required>
         </div>
         <div class="field">
-          <label for="sp-max">Max Players *</label>
-          <input type="number" id="sp-max" name="max_players" min="1" max="100" value="2" required>
+          <label for="sp-max">Max Players per Team *</label>
+          <input type="number" id="sp-max" name="max_players" min="1" max="100" value="5" required>
         </div>
-      </div>
-
-      <div class="field">
-        <label for="sp-divs">Divisions (comma-separated)</label>
-        <input type="text" id="sp-divs" name="divisions" value="Men's, Women's, Mixed">
+        <div class="field">
+          <label for="sp-divs">Divisions (comma-separated)</label>
+          <input type="text" id="sp-divs" name="divisions" value="Men's, Women's, Mixed">
+        </div>
       </div>
 
       <div class="form-grid-2">
         <div class="field">
-          <label for="sp-periods">Periods / Best-Of Sets / Rounds</label>
+          <label for="sp-periods">Number of Quarters / Sets / Rounds</label>
           <input type="number" id="sp-periods" name="rule_count" min="1" max="20" value="3">
         </div>
         <div class="field">
-          <label for="sp-winpts">Standings Points per Win</label>
+          <label for="sp-winpts">League Points per Match Win</label>
           <input type="number" id="sp-winpts" name="win_points" min="0" step="0.5" value="2">
         </div>
       </div>
 
       <div class="checkbox-row">
         <input type="checkbox" id="sp-draw" name="allow_draw">
-        <label for="sp-draw">Allow Draws / Ties in Completed Matches</label>
+        <label for="sp-draw">Allow Ties / Draws</label>
       </div>
 
       <div class="modal-footer">
@@ -181,6 +204,7 @@ export function openAddSportModal() {
     try {
       await state.api.createSport({
         name: f.name.value.trim(),
+        event_tier: f.event_tier.value,
         category: f.category.value,
         participant_type: f.participant_type.value,
         scoring_type: scoring,
@@ -189,7 +213,7 @@ export function openAddSportModal() {
         divisions: f.divisions.value.split(',').map((d) => d.trim()).filter(Boolean),
         rules_config: rules,
       });
-      toast('New sport added to dynamic catalog!', 'success');
+      toast('New sport added!', 'success');
       closeModal();
       await loadAllData();
       await refreshCurrentView();

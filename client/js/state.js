@@ -18,9 +18,12 @@ export const state = {
   equipmentLogs: [],
   announcements: [],
   coaches: [],
+  tabulation: null,
   filters: {
     sportCategory: 'all',
     sportsSearch: '',
+    tabulationTier: 'all',
+    tabulationSearch: '',
     teamsSportId: '',
     teamsSearch: '',
     athletesSportId: '',
@@ -88,6 +91,12 @@ export async function loadAllData() {
 
   if (!state.filters.standingsSportId && state.sports.length) {
     state.filters.standingsSportId = state.sports[0].id;
+  }
+
+  try {
+    state.tabulation = await state.api.getTabulation();
+  } catch {
+    state.tabulation = null;
   }
 
   try {

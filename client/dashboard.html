@@ -11,100 +11,36 @@
         savedScheme === 'light' || savedScheme === 'dark' ? savedScheme : 'light dark';
     } catch (e) {}
   </script>
-  <title>Dashboard | Sports Management System</title>
+  <title>Home Dashboard | Sports Management System</title>
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
   <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
   <div class="app-shell">
-    <aside id="app-sidebar" class="sidebar" aria-label="Primary Navigation">
-      <div class="brand-mark">
-        <span class="brand-icon" aria-hidden="true">&#127942;</span>
-        <div>
-          <div style="font-size: 0.95rem;">SPORTS MGMT</div>
-          <div class="hint">Control Center</div>
-        </div>
-      </div>
-
-      <nav class="sidebar-nav" aria-label="System Sections">
-        <ul>
-          <li><button type="button" class="nav-item-btn" data-view="dashboard" aria-current="page">&#128202; Dashboard</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="sports">&#127941; Sports Catalog</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="teams">&#128101; Teams &amp; Rosters</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="athletes">&#127939; Athletes</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="venues">&#127967; Venues</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="schedule">&#128197; Schedule &amp; Brackets</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="scoring">&#9889; Live Scoring</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="standings">&#127942; Standings</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="equipment">&#129520; Equipment Inventory</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="announcements">&#128227; Announcements</button></li>
-          <li><button type="button" class="nav-item-btn" data-view="reports">&#128196; Reports</button></li>
-        </ul>
-      </nav>
-
-      <div style="margin-block-start: auto; padding-block-start: 0.75rem; border-block-start: 1px solid var(--border);">
-        <div id="demo-role-switcher-box" hidden style="margin-block-end: 0.75rem;">
-          <label for="quick-demo-role" class="hint" style="display: block; margin-block-end: 0.3rem;">Switch Demo Role</label>
-          <select id="quick-demo-role" aria-label="Switch demo role">
-            <option value="admin">Admin</option>
-            <option value="coach">Coach</option>
-            <option value="scorekeeper">Scorekeeper</option>
-            <option value="athlete">Athlete</option>
-          </select>
-        </div>
-        <button type="button" id="signout-btn" class="btn btn-secondary" style="inline-size: 100%;">
-          Sign Out
-        </button>
-      </div>
-    </aside>
+    <aside id="app-sidebar" class="sidebar" aria-label="Primary Navigation"></aside>
 
     <div class="app-content">
-      <header class="topbar">
-        <div class="topbar-left">
-          <button
-            type="button"
-            id="mobile-menu-btn"
-            class="btn btn-secondary btn-sm mobile-menu-btn"
-            aria-expanded="false"
-            aria-controls="app-sidebar"
-          >
-            Menu
-          </button>
-          <span id="topbar-tournament" class="badge badge-neutral">2026 National Collegiate Sports Festival</span>
-        </div>
-
-        <div class="topbar-right">
-          <div class="theme-switcher" role="group" aria-label="Color theme">
-            <button type="button" data-theme-choice="system" aria-pressed="true">Auto</button>
-            <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
-            <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
-          </div>
-          <span id="user-name-label" class="small" style="font-weight: 600;">Loading...</span>
-          <span id="user-role-badge" class="badge badge-neutral">Role</span>
-        </div>
-      </header>
+      <header id="app-topbar" class="topbar"></header>
 
       <main id="main-content" class="main-workspace">
         <div id="demo-banner" class="demo-alert-bar" hidden>
           <span>
-            <strong>Demo Sandbox Mode:</strong> Changes persist in this browser session. Configure
-            <code>client/js/config.js</code> &amp; <code>.env</code> to connect your live Supabase database.
+            <strong>Demo Mode:</strong> Changes save in this browser session while you explore.
           </span>
           <button type="button" id="reset-demo-btn" class="btn btn-secondary btn-sm">Reset Demo Data</button>
         </div>
 
         <div id="view-container">
-          <p class="muted">Loading Sports Management System...</p>
+          <p class="muted">Loading dashboard...</p>
         </div>
       </main>
     </div>
   </div>
 
-  <!-- Shared Modal Dialog Shell (dynamically populated by modular feature views) -->
   <dialog id="dynamic-modal" class="app-modal" closedby="any" aria-labelledby="dynamic-modal-title">
     <div class="modal-header">
-      <h1 id="dynamic-modal-title">Modal Title</h1>
+      <h1 id="dynamic-modal-title">Modal</h1>
       <button type="button" id="dynamic-modal-close" class="btn btn-ghost btn-sm" aria-label="Close modal">Close</button>
     </div>
     <div id="dynamic-modal-body" class="modal-body"></div>
@@ -112,6 +48,18 @@
 
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module">
+    import { initModulePage } from './js/shell.js';
+    import { renderDashboardView } from './js/modules/dashboard.js';
+    import { openDynamicScoreModal } from './js/modules/scoring.js';
+
+    initModulePage({
+      activePage: 'dashboard',
+      render: renderDashboardView,
+      actions: {
+        'open-score-modal': (el) => openDynamicScoreModal(el.dataset.matchId),
+      },
+    });
+  </script>
 </body>
 </html>

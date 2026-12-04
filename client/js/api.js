@@ -5,6 +5,11 @@
 
 import { getAppConfig } from './config.js';
 import { getSupabaseClient } from './auth.js';
+import {
+  DEMO_PALARO_POINT_SYSTEMS,
+  computeDemoTabulation,
+  createDemoPalaroSeed,
+} from './demo-palaro.js';
 
 // ----------------------------------------------------------------------------
 // Pre-seeded Demo Sandbox Data (mirrors database/schema.sql for instant offline/demo testing)
@@ -12,47 +17,55 @@ import { getSupabaseClient } from './auth.js';
 function createDemoStore() {
   const now = Date.now();
   const isoOffset = (mins) => new Date(now + mins * 60000).toISOString();
+  const tournId = 'a0000000-0000-4000-8000-000000000001';
+  const palaroSeed = createDemoPalaroSeed(tournId);
 
   return {
     tournaments: [
       {
-        id: 'a0000000-0000-4000-8000-000000000001',
-        name: '2026 National Collegiate Sports Festival',
+        id: tournId,
+        name: 'ACLC Palaro 2026 Sports Festival',
         season: '2026',
         start_date: isoOffset(-7 * 1440).slice(0, 10),
         end_date: isoOffset(21 * 1440).slice(0, 10),
         status: 'active',
-        description: 'Multi-sport championship across all 4 universal sport models.',
+        description: 'Multi-sport championship with Major, Minor & Swimming point systems.',
       },
     ],
+    ...palaroSeed,
     sports: [
-      { id: 'b0000000-0000-4000-8000-000000000001', name: 'Basketball', slug: 'basketball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 5, max_players: 15, divisions: ["Men's", "Women's", 'U18 Boys', 'U18 Girls'], rules_config: { periods: 4, period_label: 'Quarter', overtime_allowed: true, allow_draw: false, win_points: 2, loss_points: 1 } },
-      { id: 'b0000000-0000-4000-8000-000000000002', name: '3x3 Basketball', slug: '3x3-basketball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 3, max_players: 4, divisions: ["Men's", "Women's", 'Mixed'], rules_config: { periods: 1, period_label: 'Regulation', target_score: 21, allow_draw: false, win_points: 2, loss_points: 1 } },
-      { id: 'b0000000-0000-4000-8000-000000000003', name: 'Volleyball', slug: 'volleyball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'sets', min_players: 6, max_players: 14, divisions: ["Men's", "Women's", 'Mixed'], rules_config: { best_of_sets: 5, points_per_set: 25, deciding_set_points: 15, win_by: 2, win_points: 3, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000004', name: 'Beach Volleyball', slug: 'beach-volleyball', category: 'team_ball_net', participant_type: 'doubles', scoring_type: 'sets', min_players: 2, max_players: 2, divisions: ["Men's", "Women's", 'Mixed'], rules_config: { best_of_sets: 3, points_per_set: 21, deciding_set_points: 15, win_by: 2, win_points: 2, loss_points: 1 } },
-      { id: 'b0000000-0000-4000-8000-000000000005', name: 'Football', slug: 'football', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 11, max_players: 22, divisions: ["Men's", "Women's", 'U21'], rules_config: { periods: 2, period_label: 'Half', allow_draw: true, win_points: 3, draw_points: 1, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000006', name: 'Futsal', slug: 'futsal', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 5, max_players: 14, divisions: ["Men's", "Women's", 'Mixed'], rules_config: { periods: 2, period_label: 'Half', allow_draw: true, win_points: 3, draw_points: 1, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000007', name: 'Sepak Takraw', slug: 'sepak-takraw', category: 'team_ball_net', participant_type: 'team', scoring_type: 'sets', min_players: 3, max_players: 5, divisions: ["Men's Regu", "Women's Regu"], rules_config: { best_of_sets: 3, points_per_set: 21, deciding_set_points: 15, win_by: 2, win_points: 3, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000008', name: 'Softball', slug: 'softball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 9, max_players: 18, divisions: ["Women's", "Men's", 'Co-ed'], rules_config: { periods: 7, period_label: 'Inning', allow_draw: false, win_points: 2, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000009', name: 'Baseball', slug: 'baseball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 9, max_players: 20, divisions: ["Men's", 'U18 Boys'], rules_config: { periods: 9, period_label: 'Inning', allow_draw: false, win_points: 2, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000010', name: 'Badminton', slug: 'badminton', category: 'individual_dual_combat', participant_type: 'doubles', scoring_type: 'sets', min_players: 1, max_players: 2, divisions: ["Men's Singles", "Women's Singles", "Men's Doubles", "Women's Doubles", 'Mixed Doubles'], rules_config: { best_of_sets: 3, points_per_set: 21, cap_points: 30, win_by: 2, win_points: 2, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000011', name: 'Table Tennis', slug: 'table-tennis', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'sets', min_players: 1, max_players: 2, divisions: ["Men's Singles", "Women's Singles", "Men's Doubles", 'Mixed Doubles'], rules_config: { best_of_sets: 5, points_per_set: 11, win_by: 2, win_points: 2, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000012', name: 'Lawn Tennis', slug: 'lawn-tennis', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'sets', min_players: 1, max_players: 2, divisions: ["Men's Singles", "Women's Singles", "Men's Doubles", 'Mixed Doubles'], rules_config: { best_of_sets: 3, points_per_set: 6, win_by: 2, tiebreak: true, win_points: 2, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000013', name: 'Arnis', slug: 'arnis', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'rounds', min_players: 1, max_players: 1, divisions: ["Men's Pinweight", "Women's Pinweight", 'Anyo Individual'], rules_config: { rounds: 3, round_label: 'Round', decisions: ['PTS', 'KO', 'TKO', 'DQ'], win_points: 2, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000014', name: 'Taekwondo', slug: 'taekwondo', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'rounds', min_players: 1, max_players: 1, divisions: ["Men's Flyweight (-58kg)", "Women's Flyweight (-49kg)", 'Poomsae'], rules_config: { rounds: 3, round_label: 'Round', decisions: ['PTS', 'PTG', 'RSC', 'KO'], win_points: 2, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000015', name: 'Karate', slug: 'karate', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'rounds', min_players: 1, max_players: 1, divisions: ["Men's Kumite -67kg", "Women's Kumite -55kg", 'Kata'], rules_config: { rounds: 1, round_label: 'Bout', decisions: ['PTS', 'SENSHU', 'HANTEI'], win_points: 2, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000016', name: 'Boxing', slug: 'boxing', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'rounds', min_players: 1, max_players: 1, divisions: ["Men's Featherweight (57kg)", "Women's Light Flyweight (50kg)"], rules_config: { rounds: 3, round_label: 'Round', decisions: ['UD', 'SD', 'KO', 'TKO'], win_points: 2, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000017', name: 'Track & Field - Sprints', slug: 'track-sprints', category: 'timed_measured_race', participant_type: 'individual', scoring_type: 'time_asc', min_players: 1, max_players: 1, divisions: ["Men's 100m", "Women's 100m", "Men's 200m", "Men's 400m"], rules_config: { unit: 'seconds', lanes: 8, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] } },
-      { id: 'b0000000-0000-4000-8000-000000000018', name: 'Track & Field - Relays', slug: 'track-relays', category: 'timed_measured_race', participant_type: 'team', scoring_type: 'time_asc', min_players: 4, max_players: 6, divisions: ["Men's 4x100m", "Women's 4x100m", 'Mixed 4x400m'], rules_config: { unit: 'seconds', lanes: 8, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] } },
-      { id: 'b0000000-0000-4000-8000-000000000019', name: 'Track & Field - Jumps & Throws', slug: 'track-jumps-throws', category: 'timed_measured_race', participant_type: 'individual', scoring_type: 'distance_desc', min_players: 1, max_players: 1, divisions: ["Men's Long Jump", "Women's Long Jump", "Men's Shot Put", "Women's Javelin"], rules_config: { unit: 'meters', attempts: 3, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] } },
-      { id: 'b0000000-0000-4000-8000-000000000020', name: 'Swimming', slug: 'swimming', category: 'timed_measured_race', participant_type: 'individual', scoring_type: 'time_asc', min_players: 1, max_players: 4, divisions: ["Men's 50m Freestyle", "Women's 50m Freestyle", "Men's 100m Butterfly"], rules_config: { unit: 'seconds', lanes: 8, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] } },
-      { id: 'b0000000-0000-4000-8000-000000000021', name: 'Cycling', slug: 'cycling', category: 'timed_measured_race', participant_type: 'individual', scoring_type: 'time_asc', min_players: 1, max_players: 1, divisions: ["Men's Road Race", "Women's Road Race", 'Time Trial'], rules_config: { unit: 'seconds', lanes: 12, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] } },
-      { id: 'b0000000-0000-4000-8000-000000000022', name: 'Chess', slug: 'chess', category: 'mind_judged_esports', participant_type: 'individual', scoring_type: 'match_points', min_players: 1, max_players: 1, divisions: ["Men's Standard", "Women's Standard", 'Rapid Open'], rules_config: { format: 'chess', win_points: 1, draw_points: 0.5, loss_points: 0, allow_draw: true } },
-      { id: 'b0000000-0000-4000-8000-000000000023', name: 'Dancesport', slug: 'dancesport', category: 'mind_judged_esports', participant_type: 'doubles', scoring_type: 'judged_score', min_players: 2, max_players: 2, divisions: ['Adult Standard', 'Adult Latin'], rules_config: { criteria: ['Posture & Hold', 'Musicality', 'Footwork & Technique', 'Floorcraft & Expression'], max_score: 10, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] } },
-      { id: 'b0000000-0000-4000-8000-000000000024', name: 'Cheerleading', slug: 'cheerleading', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'judged_score', min_players: 8, max_players: 24, divisions: ['Coed Premier', 'All-Girl Elite'], rules_config: { criteria: ['Stunts & Pyramids', 'Tumbling & Jumps', 'Choreography', 'Crowd Appeal & Sync'], max_score: 25, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] } },
-      { id: 'b0000000-0000-4000-8000-000000000025', name: 'Esports - MLBB', slug: 'esports-mlbb', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'match_points', min_players: 5, max_players: 7, divisions: ['Open Varsity', "Women's Division"], rules_config: { format: 'series_maps', best_of: 3, map_label: 'Game', win_points: 3, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000026', name: 'Esports - Valorant', slug: 'esports-valorant', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'match_points', min_players: 5, max_players: 7, divisions: ['Open Varsity'], rules_config: { format: 'series_maps', best_of: 3, map_label: 'Map', win_points: 3, loss_points: 0 } },
-      { id: 'b0000000-0000-4000-8000-000000000027', name: 'Esports - Dota 2', slug: 'esports-dota-2', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'match_points', min_players: 5, max_players: 7, divisions: ['Open Varsity'], rules_config: { format: 'series_maps', best_of: 3, map_label: 'Game', win_points: 3, loss_points: 0 } },
+      { id: 'b0000000-0000-4000-8000-000000000001', name: 'Basketball', slug: 'basketball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 5, max_players: 15, divisions: ["Men's", "Women's", 'U18 Boys', 'U18 Girls'], rules_config: { periods: 4, period_label: 'Quarter', overtime_allowed: true, allow_draw: false, win_points: 2, loss_points: 1 }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000002', name: '3x3 Basketball', slug: '3x3-basketball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 3, max_players: 4, divisions: ["Men's", "Women's", 'Mixed'], rules_config: { periods: 1, period_label: 'Regulation', target_score: 21, allow_draw: false, win_points: 2, loss_points: 1 }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000003', name: 'Volleyball', slug: 'volleyball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'sets', min_players: 6, max_players: 14, divisions: ["Men's", "Women's", 'Mixed'], rules_config: { best_of_sets: 5, points_per_set: 25, deciding_set_points: 15, win_by: 2, win_points: 3, loss_points: 0 }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000004', name: 'Beach Volleyball', slug: 'beach-volleyball', category: 'team_ball_net', participant_type: 'doubles', scoring_type: 'sets', min_players: 2, max_players: 2, divisions: ["Men's", "Women's", 'Mixed'], rules_config: { best_of_sets: 3, points_per_set: 21, deciding_set_points: 15, win_by: 2, win_points: 2, loss_points: 1 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000005', name: 'Football', slug: 'football', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 11, max_players: 22, divisions: ["Men's", "Women's", 'U21'], rules_config: { periods: 2, period_label: 'Half', allow_draw: true, win_points: 3, draw_points: 1, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000006', name: 'Futsal', slug: 'futsal', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 5, max_players: 14, divisions: ["Men's", "Women's", 'Mixed'], rules_config: { periods: 2, period_label: 'Half', allow_draw: true, win_points: 3, draw_points: 1, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000007', name: 'Sepak Takraw', slug: 'sepak-takraw', category: 'team_ball_net', participant_type: 'team', scoring_type: 'sets', min_players: 3, max_players: 5, divisions: ["Men's Regu", "Women's Regu"], rules_config: { best_of_sets: 3, points_per_set: 21, deciding_set_points: 15, win_by: 2, win_points: 3, loss_points: 0 }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000008', name: 'Softball', slug: 'softball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 9, max_players: 18, divisions: ["Women's", "Men's", 'Co-ed'], rules_config: { periods: 7, period_label: 'Inning', allow_draw: false, win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000009', name: 'Baseball', slug: 'baseball', category: 'team_ball_net', participant_type: 'team', scoring_type: 'points', min_players: 9, max_players: 20, divisions: ["Men's", 'U18 Boys'], rules_config: { periods: 9, period_label: 'Inning', allow_draw: false, win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000010', name: 'Badminton', slug: 'badminton', category: 'individual_dual_combat', participant_type: 'doubles', scoring_type: 'sets', min_players: 1, max_players: 2, divisions: ["Men's Singles", "Women's Singles", "Men's Doubles", "Women's Doubles", 'Mixed Doubles'], rules_config: { best_of_sets: 3, points_per_set: 21, cap_points: 30, win_by: 2, win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000011', name: 'Table Tennis', slug: 'table-tennis', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'sets', min_players: 1, max_players: 2, divisions: ["Men's Singles", "Women's Singles", "Men's Doubles", 'Mixed Doubles'], rules_config: { best_of_sets: 5, points_per_set: 11, win_by: 2, win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000012', name: 'Lawn Tennis', slug: 'lawn-tennis', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'sets', min_players: 1, max_players: 2, divisions: ["Men's Singles", "Women's Singles", "Men's Doubles", 'Mixed Doubles'], rules_config: { best_of_sets: 3, points_per_set: 6, win_by: 2, tiebreak: true, win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000013', name: 'Arnis', slug: 'arnis', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'rounds', min_players: 1, max_players: 1, divisions: ["Men's Pinweight", "Women's Pinweight", 'Anyo Individual'], rules_config: { rounds: 3, round_label: 'Round', decisions: ['PTS', 'KO', 'TKO', 'DQ'], win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000014', name: 'Taekwondo', slug: 'taekwondo', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'rounds', min_players: 1, max_players: 1, divisions: ["Men's Flyweight (-58kg)", "Women's Flyweight (-49kg)", 'Poomsae'], rules_config: { rounds: 3, round_label: 'Round', decisions: ['PTS', 'PTG', 'RSC', 'KO'], win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000015', name: 'Karate', slug: 'karate', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'rounds', min_players: 1, max_players: 1, divisions: ["Men's Kumite -67kg", "Women's Kumite -55kg", 'Kata'], rules_config: { rounds: 1, round_label: 'Bout', decisions: ['PTS', 'SENSHU', 'HANTEI'], win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000016', name: 'Boxing', slug: 'boxing', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'rounds', min_players: 1, max_players: 1, divisions: ["Men's Featherweight (57kg)", "Women's Light Flyweight (50kg)"], rules_config: { rounds: 3, round_label: 'Round', decisions: ['UD', 'SD', 'KO', 'TKO'], win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000017', name: 'Track & Field - Sprints', slug: 'track-sprints', category: 'timed_measured_race', participant_type: 'individual', scoring_type: 'time_asc', min_players: 1, max_players: 1, divisions: ["Men's 100m", "Women's 100m", "Men's 200m", "Men's 400m"], rules_config: { unit: 'seconds', lanes: 8, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000018', name: 'Track & Field - Relays', slug: 'track-relays', category: 'timed_measured_race', participant_type: 'team', scoring_type: 'time_asc', min_players: 4, max_players: 6, divisions: ["Men's 4x100m", "Women's 4x100m", 'Mixed 4x400m'], rules_config: { unit: 'seconds', lanes: 8, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000019', name: 'Track & Field - Jumps & Throws', slug: 'track-jumps-throws', category: 'timed_measured_race', participant_type: 'individual', scoring_type: 'distance_desc', min_players: 1, max_players: 1, divisions: ["Men's Long Jump", "Women's Long Jump", "Men's Shot Put", "Women's Javelin"], rules_config: { unit: 'meters', attempts: 3, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000020', name: 'Swimming', slug: 'swimming', category: 'timed_measured_race', participant_type: 'individual', scoring_type: 'time_asc', min_players: 1, max_players: 4, divisions: ["Men's 50m Freestyle", "Women's 50m Freestyle", "Men's 100m Butterfly"], rules_config: { unit: 'seconds', lanes: 8, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] }, event_tier: 'swimming', point_scale: DEMO_PALARO_POINT_SYSTEMS.swimming },
+      { id: 'b0000000-0000-4000-8000-000000000021', name: 'Cycling', slug: 'cycling', category: 'timed_measured_race', participant_type: 'individual', scoring_type: 'time_asc', min_players: 1, max_players: 1, divisions: ["Men's Road Race", "Women's Road Race", 'Time Trial'], rules_config: { unit: 'seconds', lanes: 12, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000022', name: 'Chess', slug: 'chess', category: 'mind_judged_esports', participant_type: 'individual', scoring_type: 'match_points', min_players: 1, max_players: 1, divisions: ["Men's Standard", "Women's Standard", 'Rapid Open'], rules_config: { format: 'chess', win_points: 1, draw_points: 0.5, loss_points: 0, allow_draw: true }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000023', name: 'Dancesport', slug: 'dancesport', category: 'mind_judged_esports', participant_type: 'doubles', scoring_type: 'judged_score', min_players: 2, max_players: 2, divisions: ['Adult Standard', 'Adult Latin'], rules_config: { criteria: ['Posture & Hold', 'Musicality', 'Footwork & Technique', 'Floorcraft & Expression'], max_score: 10, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000024', name: 'Cheerleading', slug: 'cheerleading', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'judged_score', min_players: 8, max_players: 24, divisions: ['Coed Premier', 'All-Girl Elite'], rules_config: { criteria: ['Stunts & Pyramids', 'Tumbling & Jumps', 'Choreography', 'Crowd Appeal & Sync'], max_score: 25, medal_points: [10, 8, 6, 5, 4, 3, 2, 1] }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000025', name: 'Esports - MLBB', slug: 'esports-mlbb', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'match_points', min_players: 5, max_players: 7, divisions: ['Open Varsity', "Women's Division"], rules_config: { format: 'series_maps', best_of: 3, map_label: 'Game', win_points: 3, loss_points: 0 }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000026', name: 'Esports - Valorant', slug: 'esports-valorant', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'match_points', min_players: 5, max_players: 7, divisions: ['Open Varsity'], rules_config: { format: 'series_maps', best_of: 3, map_label: 'Map', win_points: 3, loss_points: 0 }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000027', name: 'Esports - Dota 2', slug: 'esports-dota-2', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'match_points', min_players: 5, max_players: 7, divisions: ['Open Varsity'], rules_config: { format: 'series_maps', best_of: 3, map_label: 'Game', win_points: 3, loss_points: 0 }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000028', name: 'Pickleball', slug: 'pickleball', category: 'individual_dual_combat', participant_type: 'doubles', scoring_type: 'sets', min_players: 1, max_players: 2, divisions: ["Men's", "Women's", 'Mixed'], rules_config: { best_of_sets: 3, points_per_set: 11, win_by: 2, win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000029', name: 'Billiards', slug: 'billiards', category: 'individual_dual_combat', participant_type: 'individual', scoring_type: 'sets', min_players: 1, max_players: 2, divisions: ["Men's Single", "Women's Single", "Men's Double", "Women's Double"], rules_config: { best_of_sets: 5, points_per_set: 1, win_by: 1, win_points: 2, loss_points: 0 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
+      { id: 'b0000000-0000-4000-8000-000000000030', name: 'Esports - CODM', slug: 'esports-codm', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'match_points', min_players: 5, max_players: 6, divisions: ['Open Varsity'], rules_config: { format: 'series_maps', best_of: 3, map_label: 'Map', win_points: 3, loss_points: 0 }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000031', name: 'Mass Dance & Hiphop', slug: 'mass-dance-hiphop', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'judged_score', min_players: 6, max_players: 30, divisions: ['Mass Dance', 'HIPHOP', 'Dance 3rd Kind'], rules_config: { criteria: ['Choreography', 'Synchronization', 'Energy & Stage Presence', 'Costume & Theme'], max_score: 25 }, event_tier: 'major', point_scale: DEMO_PALARO_POINT_SYSTEMS.major },
+      { id: 'b0000000-0000-4000-8000-000000000032', name: 'Laro ng Lahi & Cultural Events', slug: 'laro-ng-lahi', category: 'mind_judged_esports', participant_type: 'team', scoring_type: 'judged_score', min_players: 1, max_players: 20, divisions: ['Laro ng Lahi', 'Pageant', 'Vocal', 'Parade & Banner'], rules_config: { criteria: ['Performance', 'Teamwork', 'Presentation'], max_score: 10 }, event_tier: 'minor', point_scale: DEMO_PALARO_POINT_SYSTEMS.minor },
     ],
     venues: [
       { id: 'c0000000-0000-4000-8000-000000000001', name: 'Main Arena Court A', venue_type: 'Indoor Hardwood Court', location: 'North Athletic Complex', capacity: 4500, supported_sports: ['Basketball', 'Volleyball', 'Cheerleading'], status: 'available' },
@@ -313,7 +326,21 @@ export function createApiClient(authContext) {
     async createSport(payload) {
       if (isDemo) {
         const store = getDemoStore();
-        const created = { id: uid(), slug: payload.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), is_active: true, ...payload };
+        const tier = payload.event_tier || 'minor';
+        const preset = DEMO_PALARO_POINT_SYSTEMS[tier] || DEMO_PALARO_POINT_SYSTEMS.minor;
+        const created = {
+          id: uid(),
+          slug: payload.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          is_active: true,
+          event_tier: tier,
+          point_scale: payload.point_scale || {
+            champion: preset.champion,
+            first: preset.first,
+            second: preset.second,
+            third: preset.third,
+          },
+          ...payload,
+        };
         store.sports.push(created);
         persistDemoStore();
         return created;
@@ -613,7 +640,20 @@ export function createApiClient(authContext) {
             if (payload.result === '1-0') { sd.a_points = 1; sd.b_points = 0; winnerSide = 'team_a'; }
             else if (payload.result === '0-1') { sd.a_points = 0; sd.b_points = 1; winnerSide = 'team_b'; }
             else { sd.a_points = 0.5; sd.b_points = 0.5; winnerSide = 'draw'; isDraw = true; }
-          } else {
+          } else if (reportType === 'tabulation') {
+          filename = 'palaro-overall-tabulation.csv';
+          const tab = computeDemoTabulation(store);
+          const dels = tab.delegations || [];
+          const header = ['Category', 'Sports Event', ...dels.map((d) => d.name)].join(',');
+          const rows = (tab.events || []).map((ev) => {
+            const tierLabel = (DEMO_PALARO_POINT_SYSTEMS[ev.event_tier]?.label || ev.event_tier).toUpperCase();
+            return [`"${tierLabel}"`, `"${ev.name}"`, ...dels.map((d) => ev.scores?.[d.id]?.points || '')].join(',');
+          });
+          const lbMap = Object.fromEntries((tab.leaderboard || []).map((r) => [r.delegation_id, r]));
+          rows.push(['SUMMARY', 'TOTAL POINTS', ...dels.map((d) => lbMap[d.id]?.total_points || 0)].join(','));
+          rows.push(['SUMMARY', 'OVERALL RANK', ...dels.map((d) => lbMap[d.id]?.rank || '')].join(','));
+          csvContent = [header, ...rows].join('\n');
+        } else {
             const maps = payload.maps || [];
             sd.a_maps_won = maps.filter((x) => Number(x.a) > Number(x.b)).length;
             sd.b_maps_won = maps.filter((x) => Number(x.b) > Number(x.a)).length;
@@ -632,7 +672,20 @@ export function createApiClient(authContext) {
               copy.distance_meters = dist;
               copy.result_value = dist;
               copy.result_display = e.status === 'finished' ? `${dist.toFixed(2)}m` : String(e.status).toUpperCase();
-            } else {
+            } else if (reportType === 'tabulation') {
+          filename = 'palaro-overall-tabulation.csv';
+          const tab = computeDemoTabulation(store);
+          const dels = tab.delegations || [];
+          const header = ['Category', 'Sports Event', ...dels.map((d) => d.name)].join(',');
+          const rows = (tab.events || []).map((ev) => {
+            const tierLabel = (DEMO_PALARO_POINT_SYSTEMS[ev.event_tier]?.label || ev.event_tier).toUpperCase();
+            return [`"${tierLabel}"`, `"${ev.name}"`, ...dels.map((d) => ev.scores?.[d.id]?.points || '')].join(',');
+          });
+          const lbMap = Object.fromEntries((tab.leaderboard || []).map((r) => [r.delegation_id, r]));
+          rows.push(['SUMMARY', 'TOTAL POINTS', ...dels.map((d) => lbMap[d.id]?.total_points || 0)].join(','));
+          rows.push(['SUMMARY', 'OVERALL RANK', ...dels.map((d) => lbMap[d.id]?.rank || '')].join(','));
+          csvContent = [header, ...rows].join('\n');
+        } else {
               const net = Math.max(0, Number(e.raw_score || 0) - Number(e.deductions || 0));
               copy.net_score = net;
               copy.result_value = net;
@@ -664,6 +717,88 @@ export function createApiClient(authContext) {
       if (isDemo) return demoCalculateStandings(getDemoStore(), sportId, division);
       const qs = division ? `?division=${encodeURIComponent(division)}` : '';
       return fastApiRequest(`/api/standings/${sportId}${qs}`, { token });
+    },
+
+    async getTabulation(tier = '') {
+      if (isDemo) return computeDemoTabulation(getDemoStore(), tier);
+      const qs = tier ? `?tier=${encodeURIComponent(tier)}` : '';
+      return fastApiRequest(`/api/tabulation${qs}`, { token });
+    },
+
+    async createDelegation(payload) {
+      if (isDemo) {
+        const store = getDemoStore();
+        const created = {
+          id: uid(),
+          tournament_id: store.tournaments[0]?.id,
+          display_order: (store.delegations?.length || 0) + 1,
+          ...payload,
+        };
+        store.delegations.push(created);
+        persistDemoStore();
+        return created;
+      }
+      return fastApiRequest('/api/tabulation/delegations', { method: 'POST', body: payload, token });
+    },
+
+    async createPalaroEvent(payload) {
+      if (isDemo) {
+        const store = getDemoStore();
+        const tier = payload.event_tier || 'minor';
+        const scale = DEMO_PALARO_POINT_SYSTEMS[tier] || DEMO_PALARO_POINT_SYSTEMS.minor;
+        const created = {
+          id: uid(),
+          tournament_id: store.tournaments[0]?.id,
+          event_order: (store.palaro_events?.length || 0) + 1,
+          status: 'upcoming',
+          point_scale: payload.point_scale || {
+            champion: scale.champion,
+            first: scale.first,
+            second: scale.second,
+            third: scale.third,
+          },
+          scores: {},
+          ...payload,
+        };
+        store.palaro_events.push(created);
+        persistDemoStore();
+        return created;
+      }
+      return fastApiRequest('/api/tabulation/events', { method: 'POST', body: payload, token });
+    },
+
+    async savePalaroEventScores(eventId, payload) {
+      if (isDemo) {
+        const store = getDemoStore();
+        const ev = store.palaro_events.find((e) => e.id === eventId);
+        if (!ev) throw new Error('Event not found.');
+        const scale = ev.point_scale || DEMO_PALARO_POINT_SYSTEMS[ev.event_tier] || {};
+        ev.scores = ev.scores || {};
+        for (const entry of payload.entries || []) {
+          const pts = entry.points !== undefined && entry.points !== null
+            ? Number(entry.points)
+            : Number(scale[entry.placement] || 0);
+          ev.scores[entry.delegation_id] = {
+            placement: pts > 0 ? entry.placement : null,
+            points: pts,
+            notes: entry.notes || null,
+          };
+        }
+        ev.status = payload.status || 'completed';
+        persistDemoStore();
+        return computeDemoTabulation(store);
+      }
+      return fastApiRequest(`/api/tabulation/events/${eventId}/scores`, { method: 'PUT', body: payload, token });
+    },
+
+    async deletePalaroEvent(eventId) {
+      if (isDemo) {
+        const store = getDemoStore();
+        store.palaro_events = (store.palaro_events || []).filter((e) => e.id !== eventId);
+        persistDemoStore();
+        return null;
+      }
+      return fastApiRequest(`/api/tabulation/events/${eventId}`, { method: 'DELETE', token });
     },
 
     async getEquipment() {
@@ -773,6 +908,19 @@ export function createApiClient(authContext) {
           const tMap = Object.fromEntries(store.teams.map((t) => [t.id, t.name]));
           const vMap = Object.fromEntries(store.venues.map((v) => [v.id, v.name]));
           csvContent = ['Slot,Sport,Division,Team A,Team B,Venue,Start,Status', ...store.matches.map((m) => `"${m.bracket_slot || ''}","${sMap[m.sport_id] || ''}","${m.division}","${tMap[m.team_a_id] || 'Heat'}","${tMap[m.team_b_id] || 'Heat'}","${vMap[m.venue_id] || ''}","${m.scheduled_start}","${m.status}"`)].join('\n');
+        } else if (reportType === 'tabulation') {
+          filename = 'palaro-overall-tabulation.csv';
+          const tab = computeDemoTabulation(store);
+          const dels = tab.delegations || [];
+          const header = ['Category', 'Sports Event', ...dels.map((d) => d.name)].join(',');
+          const rows = (tab.events || []).map((ev) => {
+            const tierLabel = (DEMO_PALARO_POINT_SYSTEMS[ev.event_tier]?.label || ev.event_tier).toUpperCase();
+            return [`"${tierLabel}"`, `"${ev.name}"`, ...dels.map((d) => ev.scores?.[d.id]?.points || '')].join(',');
+          });
+          const lbMap = Object.fromEntries((tab.leaderboard || []).map((r) => [r.delegation_id, r]));
+          rows.push(['SUMMARY', 'TOTAL POINTS', ...dels.map((d) => lbMap[d.id]?.total_points || 0)].join(','));
+          rows.push(['SUMMARY', 'OVERALL RANK', ...dels.map((d) => lbMap[d.id]?.rank || '')].join(','));
+          csvContent = [header, ...rows].join('\n');
         } else {
           filename = 'athletes-roster.csv';
           csvContent = ['Full Name,Jersey,Position,Division,Medical Clearance,Eligible', ...store.athletes.map((a) => `"${a.full_name}",${a.jersey_number ?? ''},"${a.position || ''}","${a.division || ''}",${a.medical_clearance},${a.is_eligible}`)].join('\n');

@@ -15,13 +15,15 @@ function prefixStream(stream, label, target) {
     buffer = lines.pop() ?? '';
     for (const line of lines) {
       if (line.length > 0) {
-        target.write(`${label} ${line}\n`);
+        const text = line.startsWith(`${label} `) ? line : `${label} ${line}`;
+        target.write(`${text}\n`);
       }
     }
   });
   stream.on('end', () => {
     if (buffer.length > 0) {
-      target.write(`${label} ${buffer}\n`);
+      const text = buffer.startsWith(`${label} `) ? buffer : `${label} ${buffer}`;
+      target.write(`${text}\n`);
       buffer = '';
     }
   });

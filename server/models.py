@@ -68,6 +68,8 @@ class SportCreate(BaseModel):
     max_players: int = Field(1, ge=1, le=100)
     divisions: list[str] = Field(default_factory=lambda: ["Men's", "Women's", "Mixed"])
     rules_config: dict[str, Any] = Field(default_factory=dict)
+    event_tier: Literal["major", "minor", "swimming"] = "minor"
+    point_scale: Optional[dict[str, float]] = None
     is_active: bool = True
 
     @model_validator(mode="after")
@@ -86,6 +88,8 @@ class SportUpdate(BaseModel):
     max_players: Optional[int] = Field(None, ge=1, le=100)
     divisions: Optional[list[str]] = None
     rules_config: Optional[dict[str, Any]] = None
+    event_tier: Optional[Literal["major", "minor", "swimming"]] = None
+    point_scale: Optional[dict[str, float]] = None
     is_active: Optional[bool] = None
 
 
@@ -142,6 +146,7 @@ class TeamCreate(BaseModel):
     short_code: Optional[str] = Field(None, max_length=10)
     division: str = Field("Open", min_length=1, max_length=80)
     coach_id: Optional[UUID] = None
+    delegation_id: Optional[UUID] = None
     logo_url: Optional[str] = None
     status: Literal["pending", "active", "disqualified", "withdrawn"] = "active"
     athlete_ids: list[UUID] = Field(default_factory=list)
@@ -152,6 +157,7 @@ class TeamUpdate(BaseModel):
     short_code: Optional[str] = Field(None, max_length=10)
     division: Optional[str] = Field(None, min_length=1, max_length=80)
     coach_id: Optional[UUID] = None
+    delegation_id: Optional[UUID] = None
     logo_url: Optional[str] = None
     status: Optional[Literal["pending", "active", "disqualified", "withdrawn"]] = None
 
@@ -408,3 +414,36 @@ class AnnouncementCreate(BaseModel):
     priority: Literal["normal", "important", "urgent"] = "normal"
     target_role: Literal["all", "admin", "coach", "scorekeeper", "athlete"] = "all"
     is_pinned: bool = False
+
+
+# ----------------------------------------------------------------------------
+# School Palaro Delegations, Tiers & Overall Point Tabulation
+# ----------------------------------------------------------------------------
+class DelegationCreate(BaseModel):
+    tournament_id: Optional[UUID] = None
+    name: str = Field(..., min_length=2, max_length=100)
+    short_code: str = Field(..., min_length=1, max_length=10)
+    color_hex: str = Field("#2563eb", min_length=4, max_length=20)
+    display_order: int = Field(1, ge=1, le=100)
+
+
+class PalaroEventCreate(BaseModel):
+    tournament_id: Optional[UUID] = None
+    sport_id: Optional[UUID] = None
+    name: str = Field(..., min_length=2, max_length=140)
+    event_tier: Literal["major", "minor", "swimming"] = "major"
+    point_scale: Optional[dict[str, float]] = None
+    event_order: Optional[int] = Field(None, ge=1)
+    status: Literal["upcoming", "live", "completed"] = "upcoming"
+
+
+class PalaroPlacementEntry(BaseModel):
+    delegation_id: UUID
+    placement: Optional[Literal["champion", "first", "second", "third", "custom"]] = None
+    points: Optional[float] = Field(None, ge=0, le=10000)
+    notes: Optional[str] = Field(None, max_length=240)
+
+
+class PalaroScoresUpsertRequest(BaseModel):
+    status: Literal["upcoming", "live", "completed"] = "completed"
+    entries: list[PalaroPlacementEntry] = Field(..., min_length=1)

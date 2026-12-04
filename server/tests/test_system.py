@@ -183,6 +183,24 @@ def _seed_mock_db() -> MockSupabaseDB:
             "equipment_logs": [],
             "announcements": [],
             "profiles": [],
+            "delegations": [
+                {"id": "d1000000-0000-4000-8000-000000000001", "tournament_id": tourn_id, "name": "Red Phoenix", "short_code": "RPX", "color_hex": "#dc2626", "display_order": 1},
+                {"id": "d1000000-0000-4000-8000-000000000002", "tournament_id": tourn_id, "name": "White Eagles", "short_code": "WEG", "color_hex": "#64748b", "display_order": 2},
+                {"id": "d1000000-0000-4000-8000-000000000003", "tournament_id": tourn_id, "name": "Blackbulls", "short_code": "BBL", "color_hex": "#18181b", "display_order": 3},
+                {"id": "d1000000-0000-4000-8000-000000000004", "tournament_id": tourn_id, "name": "Golden Dragons", "short_code": "GDR", "color_hex": "#d97706", "display_order": 4},
+            ],
+            "palaro_events": [
+                {"id": "f1000000-0000-4000-8000-000000000001", "tournament_id": tourn_id, "name": "Basketball Women", "event_tier": "major", "point_scale": {"champion": 100, "first": 75, "second": 50, "third": 25}, "event_order": 1, "status": "completed"},
+                {"id": "f1000000-0000-4000-8000-000000000002", "tournament_id": tourn_id, "name": "Badminton Men Single", "event_tier": "minor", "point_scale": {"champion": 50, "first": 35, "second": 25, "third": 15}, "event_order": 2, "status": "completed"},
+                {"id": "f1000000-0000-4000-8000-000000000003", "tournament_id": tourn_id, "name": "Swimming - Butterfly Men 50M", "event_tier": "swimming", "point_scale": {"champion": 30, "first": 20, "second": 10, "third": 5}, "event_order": 3, "status": "upcoming"},
+            ],
+            "palaro_scores": [
+                {"id": "s1", "event_id": "f1000000-0000-4000-8000-000000000001", "delegation_id": "d1000000-0000-4000-8000-000000000004", "placement": "champion", "points": 100},
+                {"id": "s2", "event_id": "f1000000-0000-4000-8000-000000000001", "delegation_id": "d1000000-0000-4000-8000-000000000002", "placement": "first", "points": 75},
+                {"id": "s3", "event_id": "f1000000-0000-4000-8000-000000000001", "delegation_id": "d1000000-0000-4000-8000-000000000001", "placement": "second", "points": 50},
+                {"id": "s4", "event_id": "f1000000-0000-4000-8000-000000000001", "delegation_id": "d1000000-0000-4000-8000-000000000003", "placement": "third", "points": 25},
+                {"id": "s5", "event_id": "f1000000-0000-4000-8000-000000000002", "delegation_id": "d1000000-0000-4000-8000-000000000002", "placement": "champion", "points": 50},
+            ],
         }
     )
 
@@ -557,5 +575,70 @@ def test_leaderboard_and_athletes_rbac_endpoints():
         )
         assert lb["rows"][0]["name"] == "Rafael Mendoza"
         assert lb["rows"][0]["gold"] == 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_palaro_tabulation_point_system_and_csv():
+    mock_db = _seed_mock_db()
+    actor = {"user": AuthUser(id="sk-1", email="sk@test.local", role="scorekeeper", full_name="Tabulator")}
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: actor["user"]
+
+    try:
+        client = TestClient(app)
+
+        # Fetch tabulation summary (anonymous/public GET allowed)
+        res = client.get("/api/tabulation")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["point_systems"]["major"]["champion"] == 100
+        assert body["point_systems"]["minor"]["champion"] == 50
+        assert body["point_systems"]["swimming"]["champion"] == 30
+        # Initially White Eagles has 75 + 50 = 125 (1st overall)
+        assert body["leaderboard"][0]["name"] == "White Eagles"
+        assert body["leaderboard"][0]["total_points"] == 125
+
+        # Scorekeeper records Swimming 50M Butterfly placements (Champion=30, 1st=20, 2nd=10, 3rd=5)
+        sw_id = "f1000000-0000-4000-8000-000000000003"
+        up = client.put(
+            f"/api/tabulation/events/{sw_id}/scores",
+            json={
+                "status": "completed",
+                "entries": [
+                    {"delegation_id": "d1000000-0000-4000-8000-000000000004", "placement": "champion"},
+                    {"delegation_id": "d1000000-0000-4000-8000-000000000003", "placement": "first"},
+                    {"delegation_id": "d1000000-0000-4000-8000-000000000001", "placement": "second"},
+                    {"delegation_id": "d1000000-0000-4000-8000-000000000002", "placement": "third"},
+                ],
+            },
+        )
+        assert up.status_code == 200
+        updated_board = {r["name"]: r for r in up.json()["leaderboard"]}
+        assert updated_board["Golden Dragons"]["total_points"] == 130  # 100 + 30
+        assert updated_board["Golden Dragons"]["swimming_points"] == 30
+        assert updated_board["White Eagles"]["total_points"] == 130  # 125 + 5
+
+        # Scorekeeper cannot create a new Palaro event (admin only -> 403)
+        r_forbid = client.post(
+            "/api/tabulation/events",
+            json={"name": "Volleyball Mixed", "event_tier": "major"},
+        )
+        assert r_forbid.status_code == 403
+
+        # Admin creates a new Palaro event with automatic minor points preset
+        actor["user"] = AuthUser(id="admin-1", email="admin@test.local", role="admin", full_name="Admin")
+        r_new = client.post(
+            "/api/tabulation/events",
+            json={"name": "Badminton Mixed Double", "event_tier": "minor"},
+        )
+        assert r_new.status_code == 201
+        assert r_new.json()["point_scale"]["champion"] == 50
+
+        # Matrix CSV export includes houses & TOTAL POINTS
+        r_csv = client.get("/api/reports/tabulation.csv")
+        assert r_csv.status_code == 200
+        assert "Red Phoenix" in r_csv.text
+        assert "TOTAL POINTS" in r_csv.text
     finally:
         app.dependency_overrides.clear()

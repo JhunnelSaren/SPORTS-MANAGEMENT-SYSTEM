@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem('color-scheme');
+      document.querySelector('meta[name="color-scheme"]').content =
+        savedScheme === 'light' || savedScheme === 'dark' ? savedScheme : 'light dark';
+    } catch (e) {}
+  </script>
+  <title>Create Account | Sports Management System</title>
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div class="auth-page">
+    <aside class="auth-hero" aria-label="Account Setup Guide">
+      <div>
+        <div class="brand-mark">
+          <span class="brand-icon" aria-hidden="true">&#127942;</span>
+          <span>ACLC PALARO &amp; SPORTS HUB</span>
+        </div>
+        <h1>Join Your School Sports Portal in Seconds</h1>
+        <p>
+          Pick the role that matches what you do. Organizers manage schedules and events, Scorekeepers record points,
+          Coaches manage rosters, and Athletes view standings live.
+        </p>
+
+        <div class="hero-categories">
+          <article class="hero-category-card">
+            <h2>1. Enter Your Details</h2>
+            <p>Provide your name, email address, and choose a secure password (at least 8 characters).</p>
+          </article>
+          <article class="hero-category-card">
+            <h2>2. Choose Your Role</h2>
+            <p>Athlete / Viewer, Coach, Scorekeeper, or Organizer (Admin).</p>
+          </article>
+          <article class="hero-category-card">
+            <h2>3. Start Managing or Following</h2>
+            <p>Jump straight into the ACLC Palaro 2026 standings matrix and match schedules.</p>
+          </article>
+        </div>
+      </div>
+
+      <div>
+        <p class="small">
+          Already registered? Use Sign In on the login page.
+        </p>
+      </div>
+    </aside>
+
+    <main class="auth-main">
+      <div class="auth-card">
+        <div class="card-header-row" style="margin-block-end: 1rem;">
+          <div>
+            <h1 style="font-size: 1.45rem; margin: 0;">Create Account</h1>
+            <div id="api-status-hint" class="hint">Checking connection...</div>
+          </div>
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <span id="connection-status-label" class="badge badge-neutral">Checking...</span>
+            <div class="theme-switcher" role="group" aria-label="Theme preference">
+              <button type="button" data-theme-choice="system" aria-pressed="true">Auto</button>
+              <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+              <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="auth-feedback" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+        <form id="register-form" novalidate>
+          <div class="field">
+            <label for="reg-name">Full Name <span aria-hidden="true">*</span></label>
+            <input
+              type="text"
+              id="reg-name"
+              name="full_name"
+              autocomplete="name"
+              placeholder="e.g. Juan Dela Cruz"
+              enterkeyhint="next"
+              minlength="2"
+              data-error="reg-name-err"
+              required
+            >
+            <div id="reg-name-err" class="error-msg">Please enter your full name (at least 2 characters).</div>
+          </div>
+
+          <div class="field">
+            <label for="reg-email">Email Address <span aria-hidden="true">*</span></label>
+            <input
+              type="email"
+              id="reg-email"
+              name="email"
+              autocomplete="username"
+              placeholder="you@school.edu"
+              spellcheck="false"
+              enterkeyhint="next"
+              data-error="reg-email-err"
+              required
+            >
+            <div id="reg-email-err" class="error-msg">Please enter a valid email address.</div>
+          </div>
+
+          <div class="field">
+            <label for="reg-password">Password <span aria-hidden="true">*</span></label>
+            <span id="reg-pass-hint" class="hint">Minimum 8 characters.</span>
+            <div class="input-with-action">
+              <input
+                type="password"
+                id="reg-password"
+                name="password"
+                autocomplete="new-password"
+                placeholder="Create a password"
+                enterkeyhint="done"
+                minlength="8"
+                aria-describedby="reg-pass-hint"
+                data-error="reg-pass-err"
+                required
+              >
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm toggle-password-btn"
+                data-target="reg-password"
+                aria-pressed="false"
+                aria-label="Show password"
+              >
+                Show
+              </button>
+            </div>
+            <div id="reg-pass-err" class="error-msg">Password must be at least 8 characters long.</div>
+          </div>
+
+          <fieldset>
+            <legend>Select Your Role</legend>
+            <div class="role-radio-grid">
+              <label class="role-radio-option">
+                <input type="radio" name="role" value="athlete" checked>
+                <span><strong>Athlete / Viewer</strong><br><span class="hint">Schedules &amp; points</span></span>
+              </label>
+              <label class="role-radio-option">
+                <input type="radio" name="role" value="coach">
+                <span><strong>Coach</strong><br><span class="hint">Players &amp; gear</span></span>
+              </label>
+              <label class="role-radio-option">
+                <input type="radio" name="role" value="scorekeeper">
+                <span><strong>Scorekeeper</strong><br><span class="hint">Scores &amp; placements</span></span>
+              </label>
+              <label class="role-radio-option">
+                <input type="radio" name="role" value="admin">
+                <span><strong>Organizer (Admin)</strong><br><span class="hint">Full management</span></span>
+              </label>
+            </div>
+          </fieldset>
+
+          <button type="submit" id="register-submit" class="btn btn-primary" style="inline-size: 100%; margin-block-start: 0.75rem;">
+            Create My Account
+          </button>
+        </form>
+
+        <div class="auth-switch-footer">
+          Already have an account?
+          <a href="./login.html" style="font-weight: 700;">&larr; Back to Sign In</a>
+        </div>
+
+        <div style="margin-block-start: 0.75rem; text-align: center;">
+          <button type="button" id="open-config-btn" class="btn btn-ghost btn-sm">
+            Advanced: Server &amp; Database Settings
+          </button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Connection Configuration Modal -->
+  <dialog id="config-dialog" class="app-modal" closedby="any" aria-labelledby="config-dialog-title">
+    <div class="modal-header">
+      <h1 id="config-dialog-title">Server &amp; Database Connection</h1>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-dialog="config-dialog" aria-label="Close settings">Close</button>
+    </div>
+    <form id="config-form" class="modal-body" novalidate>
+      <p class="hint">
+        Optional: override the Supabase Project URL, Anon Key, or FastAPI URL in this browser (defaults live in
+        <code>client/js/config.js</code>).
+      </p>
+      <div class="field">
+        <label for="cfg-supabase-url">Supabase Project URL</label>
+        <input type="url" id="cfg-supabase-url" name="supabase_url" placeholder="https://xxxxx.supabase.co" required>
+      </div>
+      <div class="field">
+        <label for="cfg-supabase-key">Supabase Anon Key</label>
+        <input type="text" id="cfg-supabase-key" name="supabase_anon_key" spellcheck="false" required>
+      </div>
+      <div class="field">
+        <label for="cfg-api-url">Backend API URL</label>
+        <input type="url" id="cfg-api-url" name="api_base_url" placeholder="http://127.0.0.1:8000" required>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="reset-config-btn" class="btn btn-secondary">Reset Defaults</button>
+        <button type="submit" class="btn btn-primary">Save Settings</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="./js/pages/register.js"></script>
+</body>
+</html>
