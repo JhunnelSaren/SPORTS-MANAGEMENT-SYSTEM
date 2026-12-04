@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem('color-scheme');
+      document.querySelector('meta[name="color-scheme"]').content =
+        savedScheme === 'light' || savedScheme === 'dark' ? savedScheme : 'light dark';
+    } catch (e) {}
+  </script>
+  <title>Sign In | Sports Management System</title>
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div class="auth-page">
+    <aside class="auth-hero" aria-label="Platform Overview">
+      <div>
+        <div class="brand-mark">
+          <span class="brand-icon" aria-hidden="true">&#127942;</span>
+          <span>SPORTS MANAGEMENT SYSTEM</span>
+        </div>
+        <h1>Unified Multi-Sport Tournament &amp; Operations Hub</h1>
+        <p>
+          Manage rosters, facility bookings, round-robin &amp; elimination brackets,
+          track &amp; aquatics heats, dynamic live scoring, and real-time standings across every sport.
+        </p>
+
+        <div class="hero-categories">
+          <article class="hero-category-card">
+            <h2>1. Team &amp; Ball / Net</h2>
+            <p>Basketball, 3x3, Volleyball, Beach Volleyball, Football, Futsal, Sepak Takraw, Softball, Baseball</p>
+          </article>
+          <article class="hero-category-card">
+            <h2>2. Racket &amp; Combat</h2>
+            <p>Badminton, Table Tennis, Lawn Tennis, Arnis, Taekwondo, Karate, Boxing</p>
+          </article>
+          <article class="hero-category-card">
+            <h2>3. Timed &amp; Measured Races</h2>
+            <p>Track &amp; Field Sprints, Relays, Jumps &amp; Throws, Swimming, Cycling</p>
+          </article>
+          <article class="hero-category-card">
+            <h2>4. Mind, Judged &amp; Esports</h2>
+            <p>Chess (1 / 0.5 / 0), Dancesport, Cheerleading, MLBB, Valorant, Dota 2</p>
+          </article>
+        </div>
+      </div>
+
+      <div>
+        <p class="small">
+          Powered by Supabase Auth &amp; PostgreSQL RLS + FastAPI Dynamic Rules Engine.
+        </p>
+      </div>
+    </aside>
+
+    <main class="auth-main">
+      <div class="auth-card">
+        <div class="card-header-row" style="margin-block-end: 0.75rem;">
+          <div>
+            <strong id="connection-status-label">Checking connection...</strong>
+            <div id="api-status-hint" class="hint">FastAPI &amp; Supabase status</div>
+          </div>
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <div class="theme-switcher" role="group" aria-label="Theme preference">
+              <button type="button" data-theme-choice="system" aria-pressed="true">Auto</button>
+              <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+              <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+            </div>
+            <button type="button" id="open-config-btn" class="btn btn-secondary btn-sm">Keys</button>
+          </div>
+        </div>
+
+        <div id="auth-feedback" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+        <div class="tab-bar" role="tablist" aria-label="Authentication mode">
+          <button
+            type="button"
+            role="tab"
+            id="tab-signin"
+            class="tab-btn"
+            aria-selected="true"
+            aria-controls="panel-signin"
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-register"
+            class="tab-btn"
+            aria-selected="false"
+            aria-controls="panel-register"
+          >
+            Create Account
+          </button>
+        </div>
+
+        <!-- Sign In Form -->
+        <section id="panel-signin" role="tabpanel" aria-labelledby="tab-signin">
+          <form id="signin-form" novalidate>
+            <div class="field">
+              <label for="signin-email">Email Address <span aria-hidden="true">*</span></label>
+              <input
+                type="email"
+                id="signin-email"
+                name="email"
+                autocomplete="username"
+                spellcheck="false"
+                enterkeyhint="next"
+                data-error="signin-email-err"
+                required
+              >
+              <div id="signin-email-err" class="error-msg">Enter a valid email address (e.g. coach@campus.edu).</div>
+            </div>
+
+            <div class="field">
+              <label for="signin-password">Password <span aria-hidden="true">*</span></label>
+              <div class="input-with-action">
+                <input
+                  type="password"
+                  id="signin-password"
+                  name="password"
+                  autocomplete="current-password"
+                  enterkeyhint="done"
+                  minlength="6"
+                  data-error="signin-pass-err"
+                  required
+                >
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm toggle-password-btn"
+                  data-target="signin-password"
+                  aria-pressed="false"
+                  aria-label="Show password"
+                >
+                  Show
+                </button>
+              </div>
+              <div id="signin-pass-err" class="error-msg">Enter your password (at least 6 characters).</div>
+            </div>
+
+            <button type="submit" id="signin-submit" class="btn btn-primary" style="inline-size: 100%;">
+              Sign In
+            </button>
+          </form>
+        </section>
+
+        <!-- Register Form -->
+        <section id="panel-register" role="tabpanel" aria-labelledby="tab-register" hidden>
+          <form id="register-form" novalidate>
+            <div class="field">
+              <label for="reg-name">Full Name <span aria-hidden="true">*</span></label>
+              <input
+                type="text"
+                id="reg-name"
+                name="full_name"
+                autocomplete="name"
+                enterkeyhint="next"
+                minlength="2"
+                data-error="reg-name-err"
+                required
+              >
+              <div id="reg-name-err" class="error-msg">Enter your full name (at least 2 characters).</div>
+            </div>
+
+            <div class="field">
+              <label for="reg-email">Email Address <span aria-hidden="true">*</span></label>
+              <input
+                type="email"
+                id="reg-email"
+                name="email"
+                autocomplete="username"
+                spellcheck="false"
+                enterkeyhint="next"
+                data-error="reg-email-err"
+                required
+              >
+              <div id="reg-email-err" class="error-msg">Enter a valid email address.</div>
+            </div>
+
+            <div class="field">
+              <label for="reg-password">New Password <span aria-hidden="true">*</span></label>
+              <span id="reg-pass-hint" class="hint">At least 8 characters.</span>
+              <div class="input-with-action">
+                <input
+                  type="password"
+                  id="reg-password"
+                  name="password"
+                  autocomplete="new-password"
+                  enterkeyhint="done"
+                  minlength="8"
+                  aria-describedby="reg-pass-hint"
+                  data-error="reg-pass-err"
+                  required
+                >
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm toggle-password-btn"
+                  data-target="reg-password"
+                  aria-pressed="false"
+                  aria-label="Show password"
+                >
+                  Show
+                </button>
+              </div>
+              <div id="reg-pass-err" class="error-msg">Password must be at least 8 characters long.</div>
+            </div>
+
+            <fieldset>
+              <legend>Account Role</legend>
+              <div class="role-radio-grid">
+                <label class="role-radio-option">
+                  <input type="radio" name="role" value="athlete" checked>
+                  <span><strong>Athlete</strong><br><span class="hint">Schedules &amp; standings</span></span>
+                </label>
+                <label class="role-radio-option">
+                  <input type="radio" name="role" value="coach">
+                  <span><strong>Coach</strong><br><span class="hint">Teams &amp; rosters</span></span>
+                </label>
+                <label class="role-radio-option">
+                  <input type="radio" name="role" value="scorekeeper">
+                  <span><strong>Scorekeeper</strong><br><span class="hint">Live scoring &amp; heats</span></span>
+                </label>
+                <label class="role-radio-option">
+                  <input type="radio" name="role" value="admin">
+                  <span><strong>Admin</strong><br><span class="hint">Full tournament control</span></span>
+                </label>
+              </div>
+            </fieldset>
+
+            <button type="submit" id="register-submit" class="btn btn-primary" style="inline-size: 100%;">
+              Create Account
+            </button>
+          </form>
+        </section>
+
+        <!-- Role-Based Auth Switcher -->
+        <section style="margin-block-start: 1.5rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--border);">
+          <div class="card-header-row" style="margin-block-end: 0.6rem;">
+            <h2 style="font-size: 0.95rem; margin: 0;">Role-Based Auth Switcher</h2>
+            <span id="selected-role-badge" class="badge badge-danger">Admin</span>
+          </div>
+          <div class="role-switcher-grid" role="group" aria-label="Select portal role">
+            <button type="button" class="role-pill-btn active" data-switch-role="admin">Admin</button>
+            <button type="button" class="role-pill-btn" data-switch-role="coach">Coach</button>
+            <button type="button" class="role-pill-btn" data-switch-role="scorekeeper">Scorekeeper</button>
+            <button type="button" class="role-pill-btn" data-switch-role="athlete">Athlete</button>
+          </div>
+          <p id="role-permission-summary" class="hint" style="margin-block-end: 0.75rem;">
+            Full system control: configure sports, venues, schedules, brackets, athletes, users, equipment &amp; announcements.
+          </p>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <button type="button" id="apply-role-register-btn" class="btn btn-secondary btn-sm" style="flex: 1;">
+              Pre-select Role in Register
+            </button>
+            <button type="button" id="demo-launch-btn" class="btn btn-accent btn-sm" style="flex: 1;">
+              Open Demo Sandbox
+            </button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Connection Configuration Modal -->
+  <dialog id="config-dialog" class="app-modal" closedby="any" aria-labelledby="config-dialog-title">
+    <div class="modal-header">
+      <h1 id="config-dialog-title">Supabase &amp; FastAPI Connection Settings</h1>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-dialog="config-dialog" aria-label="Close settings">Close</button>
+    </div>
+    <form id="config-form" class="modal-body" novalidate>
+      <p class="hint">
+        Save your Supabase Project URL, Anon Key, and FastAPI base URL locally in this browser, or update
+        <code>frontend/js/config.js</code> directly.
+      </p>
+      <div class="field">
+        <label for="cfg-supabase-url">Supabase Project URL</label>
+        <input type="url" id="cfg-supabase-url" name="supabase_url" placeholder="https://xxxxx.supabase.co" required>
+      </div>
+      <div class="field">
+        <label for="cfg-supabase-key">Supabase Anon Key</label>
+        <input type="text" id="cfg-supabase-key" name="supabase_anon_key" placeholder="eyJhbGciOi..." spellcheck="false" required>
+      </div>
+      <div class="field">
+        <label for="cfg-api-url">FastAPI Base URL</label>
+        <input type="url" id="cfg-api-url" name="api_base_url" placeholder="http://127.0.0.1:8000" required>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="reset-config-btn" class="btn btn-secondary">Reset Defaults</button>
+        <button type="submit" class="btn btn-primary">Save Connection</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module">
+    import {
+      getAppConfig,
+      saveRuntimeConfig,
+      clearRuntimeConfig,
+      isSupabaseConfigured,
+      ROLE_META,
+    } from './js/config.js';
+    import {
+      signInWithEmail,
+      signUpWithEmail,
+      enterDemoSession,
+      getActiveAuthContext,
+      resetSupabaseClientCache,
+      initColorSchemeController,
+      initModalDismissFallback,
+    } from './js/auth.js';
+
+    initColorSchemeController();
+    initModalDismissFallback();
+
+    let selectedSwitcherRole = 'admin';
+
+    const feedbackEl = document.getElementById('auth-feedback');
+    const connLabel = document.getElementById('connection-status-label');
+    const apiHint = document.getElementById('api-status-hint');
+
+    function showFeedback(message, type = 'info') {
+      feedbackEl.textContent = message;
+      feedbackEl.className = `status-banner ${type === 'error' ? 'error' : type === 'success' ? 'success' : ''}`;
+      feedbackEl.hidden = false;
+    }
+
+    async function refreshConnectionBanner() {
+      const cfg = getAppConfig();
+      const sbReady = isSupabaseConfigured();
+      let apiState = 'FastAPI offline';
+      try {
+        const res = await fetch(`${cfg.API_BASE_URL}/api/health`);
+        if (res.ok) {
+          const data = await res.json();
+          apiState = data.supabase_configured ? 'FastAPI + Supabase Ready' : 'FastAPI Ready (set .env)';
+        }
+      } catch {
+        apiState = 'FastAPI unreachable (start uvicorn)';
+      }
+
+      if (sbReady) {
+        connLabel.textContent = 'Supabase Connected';
+        connLabel.className = 'badge badge-success';
+      } else {
+        connLabel.textContent = 'Supabase Setup Needed (Demo Available)';
+        connLabel.className = 'badge badge-warning';
+      }
+      apiHint.textContent = `${apiState} · ${cfg.API_BASE_URL}`;
+    }
+
+    // Redirect immediately if already signed in to Supabase
+    const ctx = await getActiveAuthContext();
+    if (ctx.isAuthenticated && !ctx.isDemo) {
+      window.location.href = './dashboard.html';
+    }
+    refreshConnectionBanner();
+
+    // Tab switching
+    const tabSignin = document.getElementById('tab-signin');
+    const tabRegister = document.getElementById('tab-register');
+    const panelSignin = document.getElementById('panel-signin');
+    const panelRegister = document.getElementById('panel-register');
+
+    function setAuthTab(mode) {
+      const isSignIn = mode === 'signin';
+      tabSignin.setAttribute('aria-selected', String(isSignIn));
+      tabRegister.setAttribute('aria-selected', String(!isSignIn));
+      panelSignin.hidden = !isSignIn;
+      panelRegister.hidden = isSignIn;
+    }
+
+    tabSignin.addEventListener('click', () => setAuthTab('signin'));
+    tabRegister.addEventListener('click', () => setAuthTab('register'));
+
+    // Password reveal buttons
+    document.querySelectorAll('.toggle-password-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const input = document.getElementById(btn.dataset.target);
+        if (!input) return;
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', String(show));
+        btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        btn.textContent = show ? 'Hide' : 'Show';
+      });
+    });
+
+    // Accessible validation syncing
+    document.querySelectorAll('input[data-error]').forEach((el) => {
+      el.setAttribute('aria-invalid', 'false');
+      el.addEventListener('blur', () => {
+        const invalid = el.matches(':user-invalid');
+        el.setAttribute('aria-invalid', String(invalid));
+      });
+      el.addEventListener('input', () => {
+        if (el.validity.valid) el.setAttribute('aria-invalid', 'false');
+      });
+    });
+
+    // Sign In submit
+    document.getElementById('signin-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      if (!form.checkValidity()) {
+        form.querySelector(':invalid')?.focus();
+        return;
+      }
+      const btn = document.getElementById('signin-submit');
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
+      try {
+        await signInWithEmail(form.email.value.trim(), form.password.value);
+        window.location.href = './dashboard.html';
+      } catch (err) {
+        showFeedback(err.message || 'Sign in failed.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+      }
+    });
+
+    // Register submit
+    document.getElementById('register-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      if (!form.checkValidity()) {
+        form.querySelector(':invalid')?.focus();
+        return;
+      }
+      const btn = document.getElementById('register-submit');
+      btn.disabled = true;
+      btn.textContent = 'Creating account...';
+      try {
+        const res = await signUpWithEmail({
+          fullName: form.full_name.value,
+          email: form.email.value.trim(),
+          password: form.password.value,
+          role: form.role.value,
+        });
+        if (res.session) {
+          window.location.href = './dashboard.html';
+        } else {
+          showFeedback('Account created! Check your email to verify your address, then sign in.', 'success');
+          setAuthTab('signin');
+        }
+      } catch (err) {
+        showFeedback(err.message || 'Registration failed.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Create Account';
+      }
+    });
+
+    // Role Switcher
+    const roleBadge = document.getElementById('selected-role-badge');
+    const roleSummary = document.getElementById('role-permission-summary');
+
+    document.querySelectorAll('[data-switch-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedSwitcherRole = btn.dataset.switchRole;
+        document.querySelectorAll('[data-switch-role]').forEach((b) =>
+          b.classList.toggle('active', b === btn)
+        );
+        const meta = ROLE_META[selectedSwitcherRole];
+        roleBadge.textContent = meta.label;
+        roleBadge.className = `badge ${meta.badgeClass}`;
+        roleSummary.textContent = meta.summary;
+      });
+    });
+
+    document.getElementById('apply-role-register-btn').addEventListener('click', () => {
+      setAuthTab('register');
+      const radio = document.querySelector(`#register-form input[name="role"][value="${selectedSwitcherRole}"]`);
+      if (radio) radio.checked = true;
+      document.getElementById('reg-name').focus();
+    });
+
+    document.getElementById('demo-launch-btn').addEventListener('click', () => {
+      enterDemoSession(selectedSwitcherRole);
+      window.location.href = './dashboard.html';
+    });
+
+    // Connection config modal
+    const cfgDialog = document.getElementById('config-dialog');
+    document.getElementById('open-config-btn').addEventListener('click', () => {
+      const cfg = getAppConfig();
+      document.getElementById('cfg-supabase-url').value = cfg.SUPABASE_URL;
+      document.getElementById('cfg-supabase-key').value = cfg.SUPABASE_ANON_KEY;
+      document.getElementById('cfg-api-url').value = cfg.API_BASE_URL;
+      cfgDialog.showModal();
+    });
+
+    document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
+      btn.addEventListener('click', () => document.getElementById(btn.dataset.closeDialog)?.close());
+    });
+
+    document.getElementById('config-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      saveRuntimeConfig({
+        SUPABASE_URL: form.supabase_url.value,
+        SUPABASE_ANON_KEY: form.supabase_anon_key.value,
+        API_BASE_URL: form.api_base_url.value,
+      });
+      resetSupabaseClientCache();
+      cfgDialog.close();
+      refreshConnectionBanner();
+      showFeedback('Connection settings saved in browser.', 'success');
+    });
+
+    document.getElementById('reset-config-btn').addEventListener('click', () => {
+      clearRuntimeConfig();
+      resetSupabaseClientCache();
+      cfgDialog.close();
+      refreshConnectionBanner();
+      showFeedback('Reset to defaults from frontend/js/config.js.', 'info');
+    });
+  </script>
+</body>
+</html>
