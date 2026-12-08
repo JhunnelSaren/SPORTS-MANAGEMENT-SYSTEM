@@ -11,13 +11,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 if __package__ and "." in __package__:
-    from ..dependencies import AuthUser, fetch_one, get_current_user, get_db, require_roles
+    from ..dependencies import AuthUser, fetch_one, get_current_user, get_db, log_activity, require_roles
     from ..models import EquipmentActionRequest, EquipmentCreate
 else:
     _SERVER_DIR = str(Path(__file__).resolve().parent.parent)
     if _SERVER_DIR not in sys.path:
         sys.path.insert(0, _SERVER_DIR)
-    from dependencies import AuthUser, fetch_one, get_current_user, get_db, require_roles
+    from dependencies import AuthUser, fetch_one, get_current_user, get_db, log_activity, require_roles
     from models import EquipmentActionRequest, EquipmentCreate
 
 router = APIRouter(tags=["equipment"])
@@ -37,13 +37,26 @@ def list_equipment(
 @router.post("/api/equipment", status_code=status.HTTP_201_CREATED)
 def create_equipment(
     body: EquipmentCreate,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     payload = body.model_dump(mode="json")
     payload["status"] = "available" if int(payload["available_quantity"]) > 0 else "checked_out"
     res = db.table("equipment").insert(payload).execute()
-    return res.data[0]
+    created = res.data[0]
+    log_activity(db, user, "EQUIPMENT_CREATED", "equipment", str(created["id"]), f"Added gear {created['name']} (qty {created['total_quantity']})")
+    return created
+
+
+@router.delete("/api/equipment/{equipment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_equipment(
+    equipment_id: UUID,
+    user: AuthUser = Depends(require_roles("admin")),
+    db: Any = Depends(get_db),
+) -> None:
+    item = fetch_one(db, "equipment", str(equipment_id), "Equipment")
+    db.table("equipment").delete().eq("id", str(equipment_id)).execute()
+    log_activity(db, user, "EQUIPMENT_DELETED", "equipment", str(equipment_id), f"Deleted gear {item['name']}")
 
 
 @router.post("/api/equipment/{equipment_id}/checkout")
@@ -88,6 +101,14 @@ def checkout_equipment(
             "notes": body.notes,
         }
     ).execute()
+    log_activity(
+        db,
+        user,
+        "EQUIPMENT_CHECKED_OUT",
+        "equipment",
+        str(equipment_id),
+        f"Checked out {body.quantity}x {item['name']} to {body.borrower_name or user.full_name}",
+    )
     return updated
 
 
@@ -125,6 +146,14 @@ def checkin_equipment(
             "notes": body.notes,
         }
     ).execute()
+    log_activity(
+        db,
+        user,
+        "EQUIPMENT_CHECKED_IN",
+        "equipment",
+        str(equipment_id),
+        f"Checked in {body.quantity}x {item['name']} from {body.borrower_name or user.full_name}",
+    )
     return updated
 
 

@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
 if __package__ and "." in __package__:
-    from ..dependencies import AuthUser, get_current_user, get_db, slugify
+    from ..dependencies import AuthUser, get_current_user, get_db, require_roles, slugify
     from .athletes import list_athletes
     from .attendance import list_attendance
     from .audit import list_audit_logs
@@ -25,7 +25,7 @@ else:
     _SERVER_DIR = str(Path(__file__).resolve().parent.parent)
     if _SERVER_DIR not in sys.path:
         sys.path.insert(0, _SERVER_DIR)
-    from dependencies import AuthUser, get_current_user, get_db, slugify
+    from dependencies import AuthUser, get_current_user, get_db, require_roles, slugify
     from routers.athletes import list_athletes
     from routers.attendance import list_attendance
     from routers.audit import list_audit_logs
@@ -149,17 +149,18 @@ def export_athletes_csv(
 ) -> StreamingResponse:
     athletes = list_athletes(sport_id=sport_id, eligible_only=False, db=db)
     sports_map = {str(s["id"]): s["name"] for s in (db.table("sports").select("id,name").execute().data or [])}
-    headers = ["ID", "Full Name", "Email", "Jersey #", "Position", "Primary Sport", "Division", "Medical Clearance", "Eligible"]
+    headers = ["ID", "Player #", "Full Name", "Email", "Jersey #", "Position", "Primary Sport", "Division", "Status", "Eligible"]
     rows = [
         [
             a["id"],
+            a.get("player_number") or "",
             a["full_name"],
             a.get("email") or "",
             a.get("jersey_number") if a.get("jersey_number") is not None else "",
             a.get("position") or "",
             sports_map.get(str(a.get("primary_sport_id") or ""), ""),
             a.get("division") or "",
-            "Yes" if a.get("medical_clearance") else "No",
+            a.get("status") or "ACTIVE",
             "Yes" if a.get("is_eligible") else "No",
         ]
         for a in athletes
@@ -252,10 +253,10 @@ def export_statistics_csv(
 
 @router.get("/api/reports/audit.csv")
 def export_audit_csv(
-    user: AuthUser = Depends(get_current_user),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> StreamingResponse:
-    logs = list_audit_logs(entity_type=None, action=None, limit=500, _user=user, db=db)
+    logs = list_audit_logs(entity_type=None, action=None, actor_role=None, search=None, limit=500, _user=user, db=db)
     headers = ["Timestamp", "Actor", "Role", "Action", "Entity Type", "Entity ID", "Summary", "Reason"]
     rows = [
         [

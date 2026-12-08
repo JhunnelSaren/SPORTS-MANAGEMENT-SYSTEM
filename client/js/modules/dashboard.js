@@ -1,10 +1,11 @@
 /**
- * Module 1: Bento Sports Overview Dashboard (Matches Ultraleads Reference Design)
+ * Module 1: Bento Sports Overview Dashboard (Ultraleads Reference Design — No Medical Readiness)
  */
 
-import { can, getActiveEvent, getEventSports, state } from '../state.js';
-import { esc, getViewContainer, renderMatchCompactRow, toast } from '../ui.js';
+import { can, getActiveEvent, getEventSports, getSport, getUnreadNotices, state } from '../state.js';
+import { esc, fmtDateTime, getViewContainer, renderMatchCompactRow, statusBadgeHtml, toast } from '../ui.js';
 import { openEventModal } from './events.js';
+import { openAnnouncementModal } from './notices-modal.js';
 import { openDynamicScoreModal } from './scoring-modal.js';
 
 let progressTab = 'all';
@@ -13,6 +14,7 @@ let chartMode = 'matches';
 export const dashboardActions = {
   'open-score-modal': (el) => openDynamicScoreModal(el.dataset.matchId),
   'quick-create-event': () => openEventModal(null),
+  'quick-announce-schedule': () => openAnnouncementModal(null, 'schedule'),
   'quick-export-schedule': () => {
     state.api.downloadCsv('schedule', { tournament_id: state.activeEventId || '' }).catch((e) => toast(e.message, 'error'));
   },
@@ -57,10 +59,17 @@ export function renderDashboardView() {
   const evTeams = activeEvent ? state.teams.filter((t) => t.tournament_id === activeEvent.id) : state.teams;
   const evSports = getEventSports(activeEvent);
 
-  const completedMatches = evMatches.filter((m) => m.status === 'completed').length;
-  const scheduledMatches = evMatches.filter((m) => m.status === 'scheduled').length;
-  const liveMatches = evMatches.filter((m) => m.status === 'live').length;
-  const totalMatches = evMatches.length;
+  const uniqueTeamNames = new Set(evTeams.map((t) => (t.name || '').trim().toLowerCase()).filter(Boolean));
+  (activeEvent?.event_teams || []).forEach((t) => {
+    if (t?.name) uniqueTeamNames.add(t.name.trim().toLowerCase());
+  });
+  const houseCount = uniqueTeamNames.size;
+
+  const playableMatches = evMatches.filter((m) => !m.score_details?.bye && m.status !== 'cancelled');
+  const completedMatches = playableMatches.filter((m) => m.status === 'completed').length;
+  const scheduledMatches = playableMatches.filter((m) => m.status === 'scheduled').length;
+  const liveMatches = playableMatches.filter((m) => m.status === 'live').length;
+  const totalMatches = playableMatches.length;
 
   const progressCount =
     progressTab === 'live' ? liveMatches
@@ -69,18 +78,31 @@ export function renderDashboardView() {
       : totalMatches;
   const progressPct = totalMatches ? Math.round((completedMatches / totalMatches) * 100) : 0;
 
-  const clearedAthletes = state.athletes.filter((a) => a.medical_clearance && a.is_eligible).length;
-  const readyPct = state.athletes.length ? Math.round((clearedAthletes / state.athletes.length) * 100) : 0;
+  // Bracket readiness gauge across included sports (replaces Medical Readiness)
+  const bracketedSportIds = new Set(
+    evMatches
+      .filter((m) => m.match_format === 'single_elimination' || m.match_format === 'round_robin')
+      .map((m) => m.sport_id)
+  );
+  const bracketReadySports = evSports.filter((s) => bracketedSportIds.has(s.id)).length;
+  const gaugePct = totalMatches > 0
+    ? progressPct
+    : (evSports.length ? Math.round((bracketReadySports / evSports.length) * 100) : 0);
+  const gaugeTitle = totalMatches > 0 ? 'Match Progress' : 'Bracket Readiness';
+  const gaugeNumber = totalMatches > 0 ? completedMatches : bracketReadySports;
+  const gaugeSub = totalMatches > 0 ? `of ${totalMatches} Finished` : `of ${evSports.length} Sports`;
+  const gaugeFooter = totalMatches > 0 ? 'Official match completion rate' : 'Sports with generated brackets';
 
   // 7-bar activity visualization across top Event Sports
   const top7Sports = evSports.slice(0, 7);
   const bars = top7Sports.map((sp) => {
+    const spMatches = playableMatches.filter((m) => m.sport_id === sp.id);
     const val =
       chartMode === 'teams'
         ? evTeams.filter((t) => t.sport_id === sp.id).length
         : chartMode === 'done'
-          ? evMatches.filter((m) => m.sport_id === sp.id && m.status === 'completed').length
-          : evMatches.filter((m) => m.sport_id === sp.id).length;
+          ? spMatches.filter((m) => m.status === 'completed').length
+          : spMatches.length;
     return { label: sp.sport_code || sp.name.slice(0, 5), fullName: sp.name, val };
   });
   while (bars.length < 7) {
@@ -88,13 +110,24 @@ export function renderDashboardView() {
   }
   const maxBar = Math.max(1, ...bars.map((b) => b.val));
 
-  const recentMatches = [...evMatches]
+  const recentMatches = [...playableMatches]
     .sort((a, b) => new Date(b.scheduled_start) - new Date(a.scheduled_start))
     .slice(0, 4);
+
+  const roleNotices = (state.announcements || []).slice(0, 4);
+  const unreadCount = getUnreadNotices().length;
+  const roleLabel =
+    state.auth?.user?.role === 'admin'
+      ? 'All Role Notices'
+      : state.auth?.user?.role === 'scorekeeper'
+        ? 'Scorekeeper & General Notices'
+        : 'Athlete & General Notices';
 
   const eventOptions = state.tournaments.length
     ? state.tournaments.map((t) => `<option value="${esc(t.id)}" ${t.id === activeEvent?.id ? 'selected' : ''}>${esc(t.name)} (${esc(t.season)})</option>`).join('')
     : '<option value="">No events created yet</option>';
+
+  const brandName = state.loginSettings?.brand_name || 'SportPulse';
 
   container.innerHTML = `
     <div class="view-header">
@@ -102,8 +135,8 @@ export function renderDashboardView() {
         <h1>Sports Overview</h1>
         <p class="muted">
           ${activeEvent
-            ? `Viewing ${esc(activeEvent.name)} · ${evSports.length} included sport(s)`
-            : 'No events created yet — create an event to begin managing sports, teams, and matches.'}
+            ? `Viewing ${esc(activeEvent.name)} · ${evSports.length} included sport(s) · ${houseCount} participating team(s)`
+            : 'Clean slate — add your sports, create an event with your teams, and announce schedules.'}
         </p>
       </div>
       <div class="toolbar">
@@ -111,6 +144,7 @@ export function renderDashboardView() {
           ${eventOptions}
         </select>
         <button type="button" class="btn btn-secondary btn-sm" data-action="quick-export-schedule">Export</button>
+        ${can('admin') ? '<button type="button" class="btn btn-secondary btn-sm" data-action="quick-announce-schedule">+ Announce Schedule</button>' : ''}
         ${can('admin') ? '<button type="button" class="btn btn-cerulean btn-sm" data-action="quick-create-event">+ Create Event</button>' : ''}
       </div>
     </div>
@@ -118,12 +152,16 @@ export function renderDashboardView() {
     ${!state.tournaments.length ? `
       <section class="status-banner" style="display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap; background:var(--surface); border-radius:18px; padding:1.15rem 1.35rem;">
         <div>
-          <strong>Welcome to SportPulse! Ready to set up your first event?</strong>
-          <div class="hint">Create an event such as <em>"ACLC Palaro"</em> or <em>"Varsity Cup 2026"</em> and select which sports are included.</div>
+          <strong>Welcome to ${esc(brandName)}! Your workspace is clean and ready.</strong>
+          <div class="hint">
+            ${can('admin')
+              ? 'Click <strong>+ Create Event</strong> to add your sports inline, create an event, and enter participating teams (e.g. White Eagles Society, Golden Dragon, Black Bulls, Red Phoenix, Gray Wolves).'
+              : 'Waiting for your tournament administrator to create the first event and publish schedules.'}
+          </div>
         </div>
         ${can('admin')
           ? '<button type="button" class="btn btn-cerulean" data-action="quick-create-event">+ Create Your First Event</button>'
-          : '<a href="./events.html" class="btn btn-secondary btn-sm">Open Events Module</a>'}
+          : '<a href="./operations.html#notices" class="btn btn-secondary btn-sm">Check Notices</a>'}
       </section>
     ` : ''}
 
@@ -133,22 +171,22 @@ export function renderDashboardView() {
         <article class="card hero-navy-card">
           <div class="card-header-row">
             <span style="font-weight:600; font-size:0.95rem;">Active Events</span>
-            <a href="./events.html" style="color:#ffffff; text-decoration:none; font-weight:700;" aria-label="Manage Events">&bull;&bull;&bull;</a>
+            <a href="${can('scorekeeper') ? './matches.html' : './events.html'}" style="color:#ffffff; text-decoration:none; font-weight:700;" aria-label="Manage Events">&bull;&bull;&bull;</a>
           </div>
           <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
             <span class="hero-metric tabular-nums">${state.tournaments.length}</span>
-            <span class="badge badge-mint">${activeEvent ? `${evSports.length} Sports` : 'Ready'}</span>
+            <span class="badge badge-mint">${activeEvent ? `${evSports.length} Sports` : 'Fresh'}</span>
           </div>
         </article>
 
         <article class="card">
           <div class="card-header-row">
-            <span style="font-weight:600; font-size:0.95rem;">Teams &amp; Athletes</span>
+            <span style="font-weight:600; font-size:0.95rem;">Teams &amp; Players</span>
             <a href="./rosters.html" class="muted" style="text-decoration:none; font-weight:700;" aria-label="View Rosters">&bull;&bull;&bull;</a>
           </div>
           <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
-            <span class="hero-metric tabular-nums">${evTeams.length} <span style="font-size:1rem; font-weight:600; color:var(--muted);">/ ${state.athletes.length} players</span></span>
-            <span class="badge badge-mint">${evTeams.filter((t) => t.status === 'active').length} Ready</span>
+            <span class="hero-metric tabular-nums">${houseCount} <span style="font-size:1rem; font-weight:600; color:var(--muted);">teams · ${state.athletes.length} players</span></span>
+            <span class="badge badge-mint">${evTeams.length} Entries</span>
           </div>
         </article>
       </div>
@@ -169,29 +207,29 @@ export function renderDashboardView() {
           <span class="badge badge-mint tabular-nums">${progressPct}% completed</span>
         </div>
         <div class="striped-track" aria-label="Match completion progress bar">
-          <div class="striped-fill" style="inline-size:${Math.max(8, progressPct)}%;"></div>
+          <div class="striped-fill" style="inline-size:${totalMatches ? Math.max(8, progressPct) : 0}%;"></div>
         </div>
         <div style="display:flex; justify-content:space-between; font-size:0.8rem;" class="muted">
           <span>Completed: <strong>${completedMatches}</strong></span>
-          <span>Upcoming: <strong>${scheduledMatches}</strong></span>
+          <span>Live: <strong>${liveMatches}</strong> · Upcoming: <strong>${scheduledMatches}</strong></span>
         </div>
       </article>
 
       <article class="card">
         <div class="card-header-row">
-          <span style="font-weight:700; font-size:1rem;">Medical Readiness</span>
-          <a href="./rosters.html#athletes" class="muted" style="text-decoration:none; font-weight:700;">&bull;&bull;&bull;</a>
+          <span style="font-weight:700; font-size:1rem;">${esc(gaugeTitle)}</span>
+          <a href="./matches.html#brackets" class="muted" style="text-decoration:none; font-weight:700;" aria-label="View Brackets">&bull;&bull;&bull;</a>
         </div>
         <div class="gauge-box">
-          ${renderGaugeSvg(readyPct)}
+          ${renderGaugeSvg(gaugePct)}
           <div class="gauge-center-label">
-            <div class="hero-metric tabular-nums" style="font-size:1.75rem;">${clearedAthletes}</div>
-            <div class="hint">Cleared Athletes</div>
+            <div class="hero-metric tabular-nums" style="font-size:1.75rem;">${gaugeNumber}</div>
+            <div class="hint">${esc(gaugeSub)}</div>
           </div>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.8rem;" class="muted">
-          <span>Eligibility verification rate</span>
-          <span class="badge badge-mint">${readyPct}%</span>
+          <span>${esc(gaugeFooter)}</span>
+          <span class="badge badge-mint tabular-nums">${gaugePct}%</span>
         </div>
       </article>
     </div>
@@ -236,10 +274,48 @@ export function renderDashboardView() {
         <div class="feed-pill-list">
           ${recentMatches.length
             ? recentMatches.map((m) => renderMatchCompactRow(m)).join('')
-            : '<div class="muted small" style="padding:1rem 0;">No matches scheduled for this event yet. Open <strong>Matches</strong> to schedule fixtures or build brackets.</div>'}
+            : '<div class="muted small" style="padding:1rem 0;">No matches scheduled for this event yet. Open <strong>Matches</strong> to build per-sport brackets or schedule fixtures.</div>'}
         </div>
       </article>
     </div>
+
+    <!-- Role-Targeted Schedule Announcements Strip -->
+    <article class="card">
+      <div class="card-header-row">
+        <div>
+          <strong style="font-size:1rem;">Schedule Announcements &amp; Notices</strong>
+          <span class="hint" style="margin-inline-start:0.5rem;">${esc(roleLabel)}${unreadCount ? ` · ${unreadCount} unread` : ''}</span>
+        </div>
+        <div class="toolbar">
+          ${can('admin') ? '<button type="button" class="btn btn-cerulean btn-sm" data-action="quick-announce-schedule">+ Announce Schedule</button>' : ''}
+          <a href="./operations.html#notices" class="btn btn-secondary btn-sm">View All</a>
+        </div>
+      </div>
+      ${roleNotices.length ? `
+        <div class="card-grid" style="grid-template-columns:repeat(auto-fill, minmax(260px, 1fr));">
+          ${roleNotices.map((a) => {
+            const sp = a.sport_id ? getSport(a.sport_id) : null;
+            return `
+              <div style="padding:0.85rem 1rem; border-radius:14px; background:var(--frame-bg); border:1px solid var(--border); display:flex; flex-direction:column; gap:0.35rem;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.4rem;">
+                  <strong style="font-size:0.9rem;">${a.is_pinned ? '&#128204; ' : ''}${esc(a.title)}</strong>
+                  ${statusBadgeHtml(a.priority || 'normal')}
+                </div>
+                <p class="small muted" style="margin:0;">${esc(a.body)}</p>
+                <div style="display:flex; gap:0.3rem; flex-wrap:wrap; margin-block-start:auto; padding-block-start:0.25rem;">
+                  ${statusBadgeHtml(a.category || 'general')}
+                  <span class="badge badge-navy">${esc(a.target_role === 'all' ? 'All Roles' : a.target_role)}</span>
+                  ${sp ? `<span class="badge badge-mint">${esc(sp.name)}</span>` : ''}
+                </div>
+                ${(a.event_datetime || a.venue_name) ? `
+                  <div class="hint">${a.event_datetime ? fmtDateTime(a.event_datetime) : ''}${a.event_datetime && a.venue_name ? ' · ' : ''}${esc(a.venue_name || '')}</div>
+                ` : `<div class="hint">${fmtDateTime(a.published_at)}</div>`}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : '<div class="muted small">No schedule announcements posted for your role yet.</div>'}
+    </article>
   `;
 
   document.getElementById('dash-event-select')?.addEventListener('change', (e) => {

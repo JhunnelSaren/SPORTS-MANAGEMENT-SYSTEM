@@ -153,6 +153,7 @@ def create_team(
         "name": body.name.strip(),
         "short_code": (body.short_code or re.sub(r"[^A-Za-z0-9]", "", body.name)[:4]).upper(),
         "division": body.division,
+        "color_hex": body.color_hex or "#113b67",
         "manager_name": body.manager_name.strip() if body.manager_name else None,
         "captain_player_id": str(body.captain_player_id) if body.captain_player_id else None,
         "logo_url": body.logo_url,
@@ -161,7 +162,7 @@ def create_team(
     created_team = execute_with_optional_columns(
         lambda p: db.table("teams").insert(p).execute(),
         team_payload,
-        {"manager_name", "captain_player_id"},
+        {"manager_name", "captain_player_id", "color_hex"},
     ).data[0]
 
     if unique_athletes:
@@ -203,7 +204,7 @@ def update_team(
     res = execute_with_optional_columns(
         lambda p: db.table("teams").update(p).eq("id", str(team_id)).execute(),
         updates,
-        {"manager_name", "captain_player_id"},
+        {"manager_name", "captain_player_id", "color_hex"},
     )
     updated = res.data[0] if res.data else team
     log_activity(db, user, "TEAM_UPDATED", "team", str(team_id), f"Updated team {updated['name']}")

@@ -720,277 +720,10 @@ CREATE POLICY "sports_media_admin_delete" ON storage.objects
     );
 
 -- ----------------------------------------------------------------------------
--- 10. PRE-SEEDED MASTER SPORTS DATA (ALL 4 UNIVERSAL SPORT CATEGORIES)
+-- 10. CLEAN EMPTY INITIAL DATA SLATE
+-- Organizers add their own sports, events, teams, athletes, venues, equipment,
+-- and schedule announcements directly from the application UI.
 -- ----------------------------------------------------------------------------
-INSERT INTO public.sports (
-    id, name, slug, category, participant_type, scoring_type,
-    min_players, max_players, divisions, rules_config
-)
-VALUES
-    -- Category 1: Team & Ball/Net Sports
-    (
-        'b0000000-0000-4000-8000-000000000001',
-        'Basketball', 'basketball', 'team_ball_net', 'team', 'points',
-        5, 15,
-        '["Men''s", "Women''s", "U18 Boys", "U18 Girls"]'::jsonb,
-        '{"periods": 4, "period_label": "Quarter", "overtime_allowed": true, "allow_draw": false, "win_points": 2, "loss_points": 1, "draw_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000002',
-        '3x3 Basketball', '3x3-basketball', 'team_ball_net', 'team', 'points',
-        3, 4,
-        '["Men''s", "Women''s", "Mixed"]'::jsonb,
-        '{"periods": 1, "period_label": "Regulation", "overtime_allowed": true, "target_score": 21, "allow_draw": false, "win_points": 2, "loss_points": 1, "draw_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000003',
-        'Volleyball', 'volleyball', 'team_ball_net', 'team', 'sets',
-        6, 14,
-        '["Men''s", "Women''s", "Mixed"]'::jsonb,
-        '{"best_of_sets": 5, "points_per_set": 25, "deciding_set_points": 15, "win_by": 2, "win_points": 3, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000004',
-        'Beach Volleyball', 'beach-volleyball', 'team_ball_net', 'doubles', 'sets',
-        2, 2,
-        '["Men''s", "Women''s", "Mixed"]'::jsonb,
-        '{"best_of_sets": 3, "points_per_set": 21, "deciding_set_points": 15, "win_by": 2, "win_points": 2, "loss_points": 1}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000005',
-        'Football', 'football', 'team_ball_net', 'team', 'points',
-        11, 22,
-        '["Men''s", "Women''s", "U21"]'::jsonb,
-        '{"periods": 2, "period_label": "Half", "overtime_allowed": true, "allow_draw": true, "win_points": 3, "draw_points": 1, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000006',
-        'Futsal', 'futsal', 'team_ball_net', 'team', 'points',
-        5, 14,
-        '["Men''s", "Women''s", "Mixed"]'::jsonb,
-        '{"periods": 2, "period_label": "Half", "overtime_allowed": true, "allow_draw": true, "win_points": 3, "draw_points": 1, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000007',
-        'Sepak Takraw', 'sepak-takraw', 'team_ball_net', 'team', 'sets',
-        3, 5,
-        '["Men''s Regu", "Women''s Regu", "Mixed Quadrant"]'::jsonb,
-        '{"best_of_sets": 3, "points_per_set": 21, "deciding_set_points": 15, "win_by": 2, "win_points": 3, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000008',
-        'Softball', 'softball', 'team_ball_net', 'team', 'points',
-        9, 18,
-        '["Women''s", "Men''s", "Co-ed"]'::jsonb,
-        '{"periods": 7, "period_label": "Inning", "overtime_allowed": true, "allow_draw": false, "win_points": 2, "loss_points": 0, "draw_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000009',
-        'Baseball', 'baseball', 'team_ball_net', 'team', 'points',
-        9, 20,
-        '["Men''s", "U18 Boys"]'::jsonb,
-        '{"periods": 9, "period_label": "Inning", "overtime_allowed": true, "allow_draw": false, "win_points": 2, "loss_points": 0, "draw_points": 0}'::jsonb
-    ),
-
-    -- Category 2: Individual & Dual Racket/Combat Sports
-    (
-        'b0000000-0000-4000-8000-000000000010',
-        'Badminton', 'badminton', 'individual_dual_combat', 'doubles', 'sets',
-        1, 2,
-        '["Men''s Singles", "Women''s Singles", "Men''s Doubles", "Women''s Doubles", "Mixed Doubles"]'::jsonb,
-        '{"best_of_sets": 3, "points_per_set": 21, "cap_points": 30, "win_by": 2, "win_points": 2, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000011',
-        'Table Tennis', 'table-tennis', 'individual_dual_combat', 'individual', 'sets',
-        1, 2,
-        '["Men''s Singles", "Women''s Singles", "Men''s Doubles", "Women''s Doubles", "Mixed Doubles"]'::jsonb,
-        '{"best_of_sets": 5, "points_per_set": 11, "win_by": 2, "win_points": 2, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000012',
-        'Lawn Tennis', 'lawn-tennis', 'individual_dual_combat', 'individual', 'sets',
-        1, 2,
-        '["Men''s Singles", "Women''s Singles", "Men''s Doubles", "Women''s Doubles", "Mixed Doubles"]'::jsonb,
-        '{"best_of_sets": 3, "points_per_set": 6, "win_by": 2, "tiebreak": true, "win_points": 2, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000013',
-        'Arnis', 'arnis', 'individual_dual_combat', 'individual', 'rounds',
-        1, 1,
-        '["Men''s Pinweight (<50kg)", "Men''s Bantamweight (50-55kg)", "Men''s Featherweight (55-60kg)", "Women''s Pinweight (<45kg)", "Women''s Bantamweight (45-50kg)", "Anyo Individual"]'::jsonb,
-        '{"rounds": 3, "round_label": "Round", "allow_ko": true, "decisions": ["PTS", "KO", "TKO", "DQ", "WD"], "win_points": 2, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000014',
-        'Taekwondo', 'taekwondo', 'individual_dual_combat', 'individual', 'rounds',
-        1, 1,
-        '["Men''s Finweight (-54kg)", "Men''s Flyweight (-58kg)", "Men''s Bantamweight (-63kg)", "Men''s Featherweight (-68kg)", "Women''s Finweight (-46kg)", "Women''s Flyweight (-49kg)", "Women''s Bantamweight (-53kg)", "Poomsae Individual"]'::jsonb,
-        '{"rounds": 3, "round_label": "Round", "allow_ko": true, "decisions": ["PTS", "PTG", "RSC", "KO", "DQ", "WD"], "win_points": 2, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000015',
-        'Karate', 'karate', 'individual_dual_combat', 'individual', 'rounds',
-        1, 1,
-        '["Men''s Kumite -60kg", "Men''s Kumite -67kg", "Men''s Kumite -75kg", "Women''s Kumite -50kg", "Women''s Kumite -55kg", "Women''s Kumite -61kg", "Kata Individual"]'::jsonb,
-        '{"rounds": 1, "round_label": "Bout", "allow_ko": true, "decisions": ["PTS", "SENSHU", "HANTEI", "KIKEN", "SHIKKAKU"], "win_points": 2, "loss_points": 0}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000016',
-        'Boxing', 'boxing', 'individual_dual_combat', 'individual', 'rounds',
-        1, 1,
-        '["Men''s Flyweight (51kg)", "Men''s Featherweight (57kg)", "Men''s Lightweight (63.5kg)", "Men''s Welterweight (71kg)", "Women''s Light Flyweight (50kg)", "Women''s Bantamweight (54kg)", "Women''s Featherweight (57kg)"]'::jsonb,
-        '{"rounds": 3, "round_label": "Round", "allow_ko": true, "decisions": ["UD", "SD", "MD", "KO", "TKO", "RSC", "DQ"], "win_points": 2, "loss_points": 0}'::jsonb
-    ),
-
-    -- Category 3: Timed, Measured & Race Sports
-    (
-        'b0000000-0000-4000-8000-000000000017',
-        'Track & Field - Sprints', 'track-sprints', 'timed_measured_race', 'individual', 'time_asc',
-        1, 1,
-        '["Men''s 100m", "Women''s 100m", "Men''s 200m", "Women''s 200m", "Men''s 400m", "Women''s 400m"]'::jsonb,
-        '{"unit": "seconds", "lanes": 8, "direction": "asc", "medal_points": [10, 8, 6, 5, 4, 3, 2, 1]}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000018',
-        'Track & Field - Relays', 'track-relays', 'timed_measured_race', 'team', 'time_asc',
-        4, 6,
-        '["Men''s 4x100m", "Women''s 4x100m", "Men''s 4x400m", "Women''s 4x400m", "Mixed 4x400m"]'::jsonb,
-        '{"unit": "seconds", "lanes": 8, "direction": "asc", "medal_points": [10, 8, 6, 5, 4, 3, 2, 1]}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000019',
-        'Track & Field - Jumps & Throws', 'track-jumps-throws', 'timed_measured_race', 'individual', 'distance_desc',
-        1, 1,
-        '["Men''s Long Jump", "Women''s Long Jump", "Men''s High Jump", "Women''s High Jump", "Men''s Shot Put", "Women''s Javelin Throw", "Men''s Discus Throw"]'::jsonb,
-        '{"unit": "meters", "attempts": 3, "direction": "desc", "medal_points": [10, 8, 6, 5, 4, 3, 2, 1]}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000020',
-        'Swimming', 'swimming', 'timed_measured_race', 'individual', 'time_asc',
-        1, 4,
-        '["Men''s 50m Freestyle", "Women''s 50m Freestyle", "Men''s 100m Backstroke", "Women''s 100m Breaststroke", "Men''s 100m Butterfly", "Mixed 4x100m Medley Relay"]'::jsonb,
-        '{"unit": "seconds", "lanes": 8, "direction": "asc", "medal_points": [10, 8, 6, 5, 4, 3, 2, 1]}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000021',
-        'Cycling', 'cycling', 'timed_measured_race', 'individual', 'time_asc',
-        1, 1,
-        '["Men''s Individual Time Trial", "Women''s Individual Time Trial", "Men''s Road Race", "Women''s Road Race", "Criterium Open"]'::jsonb,
-        '{"unit": "seconds", "lanes": 12, "direction": "asc", "medal_points": [10, 8, 6, 5, 4, 3, 2, 1]}'::jsonb
-    ),
-
-    -- Category 4: Mind, Judged & Esports
-    (
-        'b0000000-0000-4000-8000-000000000022',
-        'Chess', 'chess', 'mind_judged_esports', 'individual', 'match_points',
-        1, 1,
-        '["Men''s Standard", "Women''s Standard", "Rapid Open", "Blitz Open"]'::jsonb,
-        '{"format": "chess", "win_points": 1.0, "draw_points": 0.5, "loss_points": 0.0, "allow_draw": true}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000023',
-        'Dancesport', 'dancesport', 'mind_judged_esports', 'doubles', 'judged_score',
-        2, 2,
-        '["Adult Standard", "Adult Latin", "Youth Standard", "Youth Latin"]'::jsonb,
-        '{"criteria": ["Posture & Hold", "Musicality", "Footwork & Technique", "Floorcraft & Expression"], "max_score": 10, "judges": 5, "medal_points": [10, 8, 6, 5, 4, 3, 2, 1]}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000024',
-        'Cheerleading', 'cheerleading', 'mind_judged_esports', 'team', 'judged_score',
-        8, 24,
-        '["Coed Premier", "All-Girl Elite", "Cheer Dance"]'::jsonb,
-        '{"criteria": ["Stunts & Pyramids", "Tumbling & Jumps", "Choreography", "Crowd Appeal & Sync"], "max_score": 25, "judges": 5, "medal_points": [10, 8, 6, 5, 4, 3, 2, 1]}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000025',
-        'Esports - MLBB', 'esports-mlbb', 'mind_judged_esports', 'team', 'match_points',
-        5, 7,
-        '["Open Varsity", "Women''s Division"]'::jsonb,
-        '{"format": "series_maps", "best_of": 3, "map_label": "Game", "win_points": 3, "draw_points": 1, "loss_points": 0, "allow_draw": false}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000026',
-        'Esports - Valorant', 'esports-valorant', 'mind_judged_esports', 'team', 'match_points',
-        5, 7,
-        '["Open Varsity", "Mixed Collegiate"]'::jsonb,
-        '{"format": "series_maps", "best_of": 3, "map_label": "Map", "win_points": 3, "draw_points": 1, "loss_points": 0, "allow_draw": false}'::jsonb
-    ),
-    (
-        'b0000000-0000-4000-8000-000000000027',
-        'Esports - Dota 2', 'esports-dota-2', 'mind_judged_esports', 'team', 'match_points',
-        5, 7,
-        '["Open Varsity"]'::jsonb,
-        '{"format": "series_maps", "best_of": 3, "map_label": "Game", "win_points": 3, "draw_points": 1, "loss_points": 0, "allow_draw": false}'::jsonb
-    )
-ON CONFLICT (slug) DO UPDATE
-    SET name = EXCLUDED.name,
-        category = EXCLUDED.category,
-        participant_type = EXCLUDED.participant_type,
-        scoring_type = EXCLUDED.scoring_type,
-        min_players = EXCLUDED.min_players,
-        max_players = EXCLUDED.max_players,
-        divisions = EXCLUDED.divisions,
-        rules_config = EXCLUDED.rules_config;
-
--- ----------------------------------------------------------------------------
--- 11. MASTER SAMPLE RESOURCES (VENUES, ATHLETES, EQUIPMENT & NOTICES)
--- Events / tournaments are created manually by admins so each organizer
--- chooses the title (e.g., "ACLC Palaro") and selected included sports.
--- ----------------------------------------------------------------------------
-INSERT INTO public.venues (id, name, venue_type, location, capacity, supported_sports, status)
-VALUES
-    ('c0000000-0000-4000-8000-000000000001', 'Main Arena Court A', 'Indoor Hardwood Court', 'North Athletic Complex', 4500, '["Basketball", "3x3 Basketball", "Volleyball", "Cheerleading"]'::jsonb, 'available'),
-    ('c0000000-0000-4000-8000-000000000002', 'Olympic Track & Field Oval', 'Outdoor 400m Track & Field', 'Central Stadium', 8000, '["Track & Field - Sprints", "Track & Field - Relays", "Track & Field - Jumps & Throws", "Football"]'::jsonb, 'available'),
-    ('c0000000-0000-4000-8000-000000000003', 'Aquatics Center 50m Pool', '8-Lane Olympic Pool', 'East Wing Aquatics', 2200, '["Swimming"]'::jsonb, 'available'),
-    ('c0000000-0000-4000-8000-000000000004', 'Combat & Racket Pavilion', 'Multi-Mat Indoor Hall', 'South Sports Pavilion', 1800, '["Badminton", "Table Tennis", "Arnis", "Taekwondo", "Karate", "Boxing", "Sepak Takraw"]'::jsonb, 'available'),
-    ('c0000000-0000-4000-8000-000000000005', 'Turf Pitch 1', 'FIFA-Grade Turf Field', 'West Field Grounds', 3000, '["Football", "Futsal", "Softball", "Baseball"]'::jsonb, 'available'),
-    ('c0000000-0000-4000-8000-000000000006', 'Esports & Mind Arena', 'Digital Broadcast Stage', 'Innovation Hall B2', 900, '["Chess", "Esports - MLBB", "Esports - Valorant", "Esports - Dota 2", "Dancesport"]'::jsonb, 'available')
-ON CONFLICT (id) DO NOTHING;
-
--- Sample Athletes
-INSERT INTO public.athletes (id, full_name, email, jersey_number, position, primary_sport_id, division, medical_clearance, is_eligible)
-VALUES
-    ('e0000000-0000-4000-8000-000000000001', 'Rafael Mendoza', 'rafael.mendoza@campus.edu', 7, 'Point Guard', 'b0000000-0000-4000-8000-000000000001', 'Men''s', true, true),
-    ('e0000000-0000-4000-8000-000000000002', 'Gabriel Santos', 'gabriel.santos@campus.edu', 11, 'Shooting Guard', 'b0000000-0000-4000-8000-000000000001', 'Men''s', true, true),
-    ('e0000000-0000-4000-8000-000000000003', 'Jayson Lim', 'jayson.lim@campus.edu', 23, 'Small Forward', 'b0000000-0000-4000-8000-000000000001', 'Men''s', true, true),
-    ('e0000000-0000-4000-8000-000000000004', 'Carlo Villanueva', 'carlo.v@campus.edu', 15, 'Power Forward', 'b0000000-0000-4000-8000-000000000001', 'Men''s', true, true),
-    ('e0000000-0000-4000-8000-000000000005', 'Andre Bautista', 'andre.b@campus.edu', 34, 'Center', 'b0000000-0000-4000-8000-000000000001', 'Men''s', true, true),
-    ('e0000000-0000-4000-8000-000000000006', 'Marcus Dela Rosa', 'marcus.dr@campus.edu', 3, 'Point Guard', 'b0000000-0000-4000-8000-000000000001', 'Men''s', true, true),
-    ('e0000000-0000-4000-8000-000000000007', 'Sofia Ramos', 'sofia.ramos@campus.edu', 9, 'Outside Hitter', 'b0000000-0000-4000-8000-000000000003', 'Women''s', true, true),
-    ('e0000000-0000-4000-8000-000000000008', 'Camille Torres', 'camille.t@campus.edu', 12, 'Setter', 'b0000000-0000-4000-8000-000000000003', 'Women''s', true, true),
-    ('e0000000-0000-4000-8000-000000000009', 'Marco Reyes', 'marco.reyes@campus.edu', 1, 'Singles', 'b0000000-0000-4000-8000-000000000010', 'Men''s Singles', true, true),
-    ('e0000000-0000-4000-8000-000000000010', 'Liam Tan', 'liam.tan@campus.edu', 2, 'Singles', 'b0000000-0000-4000-8000-000000000010', 'Men''s Singles', true, true),
-    ('e0000000-0000-4000-8000-000000000011', 'Noah Enriquez', 'noah.e@campus.edu', 101, 'Sprinter', 'b0000000-0000-4000-8000-000000000017', 'Men''s 100m', true, true),
-    ('e0000000-0000-4000-8000-000000000012', 'Kenji Morales', 'kenji.m@campus.edu', 102, 'Sprinter', 'b0000000-0000-4000-8000-000000000017', 'Men''s 100m', true, true),
-    ('e0000000-0000-4000-8000-000000000013', 'Ethan Pineda', 'ethan.p@campus.edu', 103, 'Sprinter', 'b0000000-0000-4000-8000-000000000017', 'Men''s 100m', true, true),
-    ('e0000000-0000-4000-8000-000000000014', 'Lucas Mercado', 'lucas.m@campus.edu', 104, 'Sprinter', 'b0000000-0000-4000-8000-000000000017', 'Men''s 100m', true, true),
-    ('e0000000-0000-4000-8000-000000000015', 'Elena Navarro', 'elena.n@campus.edu', NULL, 'Board 1', 'b0000000-0000-4000-8000-000000000022', 'Rapid Open', true, true),
-    ('e0000000-0000-4000-8000-000000000016', 'Daniel Cruz', 'daniel.c@campus.edu', NULL, 'Board 1', 'b0000000-0000-4000-8000-000000000022', 'Rapid Open', true, true),
-    ('e0000000-0000-4000-8000-000000000017', 'Kyla Soriano', 'kyla.s@campus.edu', 4, 'Swimmer', 'b0000000-0000-4000-8000-000000000020', 'Women''s 50m Freestyle', false, true)
-ON CONFLICT (id) DO NOTHING;
-
--- Sample Equipment Inventory
-INSERT INTO public.equipment (id, name, sport_id, category, total_quantity, available_quantity, condition, status, notes)
-VALUES
-    ('a1000000-0000-4000-8000-000000000001', 'FIBA Official Match Basketballs', 'b0000000-0000-4000-8000-000000000001', 'Balls', 20, 16, 'new', 'available', 'Stored in Main Arena Equipment Room A'),
-    ('a1000000-0000-4000-8000-000000000002', 'Mikasa V200W Volleyballs', 'b0000000-0000-4000-8000-000000000003', 'Balls', 18, 15, 'good', 'available', 'Competition pressure checked'),
-    ('a1000000-0000-4000-8000-000000000003', 'Yonex Aerosensa 50 Shuttlecock Tubes', 'b0000000-0000-4000-8000-000000000010', 'Shuttlecocks', 40, 28, 'new', 'available', 'Speed 77 tournament grade'),
-    ('a1000000-0000-4000-8000-000000000004', 'Electronic Starting Blocks (Set of 8)', 'b0000000-0000-4000-8000-000000000017', 'Track Timing', 8, 8, 'good', 'available', 'Calibrated with photo-finish system'),
-    ('a1000000-0000-4000-8000-000000000005', 'Taekwondo Electronic Body Protectors', 'b0000000-0000-4000-8000-000000000014', 'Protective Gear', 12, 10, 'good', 'available', 'Sizes S-XL with wireless transmitters'),
-    ('a1000000-0000-4000-8000-000000000006', 'DGT 3000 Digital Chess Clocks', 'b0000000-0000-4000-8000-000000000022', 'Timers', 24, 20, 'new', 'available', 'FIDE increment presets loaded')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.sports (id, name, slug, category, participant_type, scoring_type, min_players, max_players, divisions, rules_config)
-VALUES
-    ('b0000000-0000-4000-8000-000000000028', 'Pickleball', 'pickleball', 'individual_dual_combat', 'doubles', 'sets', 1, 2, '["Men''s", "Women''s", "Mixed"]'::jsonb, '{"best_of_sets": 3, "points_per_set": 11, "win_by": 2, "win_points": 2, "loss_points": 0}'::jsonb),
-    ('b0000000-0000-4000-8000-000000000029', 'Billiards', 'billiards', 'individual_dual_combat', 'individual', 'sets', 1, 2, '["Men''s Single", "Women''s Single", "Men''s Double", "Women''s Double"]'::jsonb, '{"best_of_sets": 5, "points_per_set": 1, "win_by": 1, "win_points": 2, "loss_points": 0}'::jsonb),
-    ('b0000000-0000-4000-8000-000000000030', 'Esports - CODM', 'esports-codm', 'mind_judged_esports', 'team', 'match_points', 5, 6, '["Open Varsity"]'::jsonb, '{"format": "series_maps", "best_of": 3, "map_label": "Map", "win_points": 3, "loss_points": 0}'::jsonb),
-    ('b0000000-0000-4000-8000-000000000031', 'Mass Dance & Hiphop', 'mass-dance-hiphop', 'mind_judged_esports', 'team', 'judged_score', 6, 30, '["Mass Dance", "HIPHOP", "Dance 3rd Kind"]'::jsonb, '{"criteria": ["Choreography", "Synchronization", "Energy & Stage Presence", "Costume & Theme"], "max_score": 25}'::jsonb),
-    ('b0000000-0000-4000-8000-000000000032', 'Laro ng Lahi & Cultural Events', 'laro-ng-lahi', 'mind_judged_esports', 'team', 'judged_score', 1, 20, '["Laro ng Lahi", "Pageant", "Vocal", "Parade & Banner"]'::jsonb, '{"criteria": ["Performance", "Teamwork", "Presentation"], "max_score": 10}'::jsonb)
-ON CONFLICT (slug) DO UPDATE
-    SET divisions = EXCLUDED.divisions,
-        rules_config = EXCLUDED.rules_config;
 
 -- ----------------------------------------------------------------------------
 -- 12. EVENTS, INCLUDED SPORTS, REGISTRATIONS, ATTENDANCE, STATS & AUDIT
@@ -1177,9 +910,474 @@ CREATE POLICY "player_stats_admin_delete" ON public.player_statistics
     FOR DELETE TO authenticated USING (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "activity_logs_read_authenticated" ON public.activity_logs;
-CREATE POLICY "activity_logs_read_authenticated" ON public.activity_logs
-    FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "activity_logs_read_admin" ON public.activity_logs;
+CREATE POLICY "activity_logs_read_admin" ON public.activity_logs
+    FOR SELECT TO authenticated USING (private.current_user_role() = 'admin');
 DROP POLICY IF EXISTS "activity_logs_insert_authenticated" ON public.activity_logs;
 CREATE POLICY "activity_logs_insert_authenticated" ON public.activity_logs
     FOR INSERT TO authenticated
     WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper', 'athlete'));
+
+-- ============================================================================
+-- Migration: Usernames (admin/scorekeeper/athlete), Editable Login Settings,
+-- Event-Level Teams, Schedule Announcements, Admin User Management RPCs,
+-- Admin-Only Audit Logs RLS & Clean Empty Data Slate.
+-- Safe to run multiple times (idempotent).
+-- ============================================================================
+
+-- 1. Usernames & active status on public.profiles
+ALTER TABLE public.profiles
+    ADD COLUMN IF NOT EXISTS username text,
+    ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+
+UPDATE public.profiles SET username = 'admin' WHERE lower(email) = 'admin@sportsportal.com';
+UPDATE public.profiles SET username = 'scorekeeper' WHERE lower(email) = 'scorekeeper@sportsportal.com';
+UPDATE public.profiles SET username = 'athlete' WHERE lower(email) = 'athlete@sportsportal.com';
+
+UPDATE public.profiles
+SET username = lower(regexp_replace(split_part(email, '@', 1), '[^a-zA-Z0-9_.-]', '', 'g'))
+WHERE username IS NULL OR trim(username) = '';
+
+-- Deduplicate any colliding auto-derived usernames safely
+WITH dupes AS (
+    SELECT id, username,
+           row_number() OVER (PARTITION BY lower(username) ORDER BY created_at, id) AS rn
+    FROM public.profiles
+)
+UPDATE public.profiles p
+SET username = p.username || '_' || d.rn::text
+FROM dupes d
+WHERE p.id = d.id AND d.rn > 1;
+
+ALTER TABLE public.profiles ALTER COLUMN username SET NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_username_lower
+    ON public.profiles (lower(username));
+
+CREATE OR REPLACE FUNCTION private.handle_new_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    requested_role text;
+    display_name text;
+    base_username text;
+    final_username text;
+    suffix int := 1;
+BEGIN
+    requested_role := lower(coalesce(new.raw_user_meta_data ->> 'role', 'athlete'));
+    IF requested_role NOT IN ('admin', 'scorekeeper', 'athlete') THEN
+        requested_role := 'athlete';
+    END IF;
+
+    display_name := coalesce(
+        nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''),
+        nullif(trim(new.raw_user_meta_data ->> 'username'), ''),
+        split_part(coalesce(new.email, 'user@sportsportal.com'), '@', 1)
+    );
+
+    base_username := lower(regexp_replace(
+        coalesce(
+            nullif(trim(new.raw_user_meta_data ->> 'username'), ''),
+            split_part(coalesce(new.email, 'user'), '@', 1)
+        ),
+        '[^a-zA-Z0-9_.-]',
+        '',
+        'g'
+    ));
+    IF length(base_username) < 2 THEN
+        base_username := 'user_' || substr(replace(new.id::text, '-', ''), 1, 6);
+    END IF;
+    base_username := left(base_username, 28);
+    final_username := base_username;
+
+    WHILE EXISTS (
+        SELECT 1 FROM public.profiles
+        WHERE lower(username) = lower(final_username) AND id <> new.id
+    ) LOOP
+        suffix := suffix + 1;
+        final_username := left(base_username, 24) || '_' || suffix::text;
+    END LOOP;
+
+    INSERT INTO public.profiles (id, email, username, full_name, role, is_active)
+    VALUES (new.id, coalesce(new.email, ''), final_username, display_name, requested_role, true)
+    ON CONFLICT (id) DO UPDATE
+        SET email = EXCLUDED.email,
+            full_name = EXCLUDED.full_name,
+            updated_at = now();
+
+    RETURN new;
+END;
+$$;
+
+-- 2. Editable Login & Portal Copy Settings (public.site_settings)
+CREATE TABLE IF NOT EXISTS public.site_settings (
+    id text PRIMARY KEY,
+    brand_name text NOT NULL DEFAULT 'SportPulse',
+    hero_title text NOT NULL DEFAULT 'Modern Sports & Event Operations',
+    hero_description text NOT NULL DEFAULT 'Create custom sports events, enroll participating teams, announce role-targeted schedules, generate per-sport brackets, and track live scores in real time.',
+    feature_1_title text NOT NULL DEFAULT '1. Custom Events, Sports & Teams',
+    feature_1_body text NOT NULL DEFAULT 'Build any event, choose included sports, and enroll participating teams in one clean setup flow.',
+    feature_2_title text NOT NULL DEFAULT '2. Per-Sport Brackets & Role Schedules',
+    feature_2_body text NOT NULL DEFAULT 'Generate elimination brackets or round-robin fixtures for each sport and publish role-targeted schedule notices.',
+    feature_3_title text NOT NULL DEFAULT '3. Live Scoring, Stats & Audit Logs',
+    feature_3_body text NOT NULL DEFAULT 'Record official match results dynamically with mandatory audit trails, attendance, box scores, and CSV exports.',
+    hero_footer text NOT NULL DEFAULT 'Connected directly to Supabase PostgreSQL & FastAPI REST Services.',
+    form_title text NOT NULL DEFAULT 'Welcome Back',
+    form_subtitle text NOT NULL DEFAULT 'Sign in with your username and password to continue.',
+    register_title text NOT NULL DEFAULT 'Create Your Account',
+    register_description text NOT NULL DEFAULT 'Register with a username and email to join as an Athlete, Scorekeeper, or Organizer.',
+    updated_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_site_settings_updated_by ON public.site_settings(updated_by);
+
+INSERT INTO public.site_settings (id)
+VALUES ('login_page')
+ON CONFLICT (id) DO NOTHING;
+
+GRANT SELECT ON public.site_settings TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.site_settings TO authenticated;
+GRANT ALL ON public.site_settings TO service_role;
+
+ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "site_settings_read_all" ON public.site_settings;
+CREATE POLICY "site_settings_read_all" ON public.site_settings
+    FOR SELECT TO anon, authenticated USING (true);
+
+DROP POLICY IF EXISTS "site_settings_admin_insert" ON public.site_settings;
+CREATE POLICY "site_settings_admin_insert" ON public.site_settings
+    FOR INSERT TO authenticated
+    WITH CHECK (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "site_settings_admin_update" ON public.site_settings;
+CREATE POLICY "site_settings_admin_update" ON public.site_settings
+    FOR UPDATE TO authenticated
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "site_settings_admin_delete" ON public.site_settings;
+CREATE POLICY "site_settings_admin_delete" ON public.site_settings
+    FOR DELETE TO authenticated
+    USING (private.current_user_role() = 'admin');
+
+-- 3. Event-level teams metadata & team badge color
+ALTER TABLE public.tournaments
+    ADD COLUMN IF NOT EXISTS event_teams jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE public.teams
+    ADD COLUMN IF NOT EXISTS color_hex text NOT NULL DEFAULT '#113b67';
+
+-- 4. Schedule announcement metadata on public.announcements
+ALTER TABLE public.announcements
+    ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'general'
+        CHECK (category IN ('general', 'schedule', 'alert')),
+    ADD COLUMN IF NOT EXISTS sport_id uuid REFERENCES public.sports(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS venue_name text,
+    ADD COLUMN IF NOT EXISTS event_datetime timestamptz;
+
+CREATE INDEX IF NOT EXISTS idx_announcements_sport ON public.announcements(sport_id);
+CREATE INDEX IF NOT EXISTS idx_announcements_tournament ON public.announcements(tournament_id);
+
+-- 5. Restrict System Audit Logs read access strictly to Admins
+DROP POLICY IF EXISTS "activity_logs_read_authenticated" ON public.activity_logs;
+DROP POLICY IF EXISTS "activity_logs_read_admin" ON public.activity_logs;
+CREATE POLICY "activity_logs_read_admin" ON public.activity_logs
+    FOR SELECT TO authenticated
+    USING (private.current_user_role() = 'admin');
+
+-- 6. Username Login Resolver & Admin User Management RPCs
+CREATE OR REPLACE FUNCTION public.resolve_login_email(p_identifier text)
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    cleaned text := lower(trim(coalesce(p_identifier, '')));
+    rec record;
+BEGIN
+    IF cleaned = '' THEN
+        RETURN NULL;
+    END IF;
+
+    IF position('@' IN cleaned) > 0 THEN
+        SELECT email, is_active INTO rec
+        FROM public.profiles
+        WHERE lower(email) = cleaned
+        LIMIT 1;
+        IF FOUND THEN
+            IF NOT coalesce(rec.is_active, true) THEN
+                RAISE EXCEPTION 'ACCOUNT_DISABLED: This account has been deactivated by an administrator.';
+            END IF;
+            RETURN rec.email;
+        END IF;
+        RETURN cleaned;
+    END IF;
+
+    SELECT email, is_active INTO rec
+    FROM public.profiles
+    WHERE lower(username) = cleaned
+    LIMIT 1;
+
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    IF NOT coalesce(rec.is_active, true) THEN
+        RAISE EXCEPTION 'ACCOUNT_DISABLED: This account has been deactivated by an administrator.';
+    END IF;
+
+    RETURN rec.email;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.resolve_login_email(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.resolve_login_email(text) TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.admin_create_user(
+    p_username text,
+    p_email text,
+    p_password text,
+    p_full_name text,
+    p_role text DEFAULT 'athlete'
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    caller_role text;
+    v_username text := lower(trim(coalesce(p_username, '')));
+    v_email text := lower(trim(coalesce(p_email, '')));
+    v_name text := trim(coalesce(p_full_name, ''));
+    v_role text := lower(trim(coalesce(p_role, 'athlete')));
+    v_uid uuid := gen_random_uuid();
+    v_hash text;
+    v_now timestamptz := now();
+    v_profile jsonb;
+BEGIN
+    SELECT private.current_user_role() INTO caller_role;
+    IF caller_role <> 'admin' THEN
+        RAISE EXCEPTION 'Admin privileges required.' USING ERRCODE = '42501';
+    END IF;
+
+    IF v_username !~ '^[a-z0-9_.-]{2,32}$' THEN
+        RAISE EXCEPTION 'Username must be 2-32 lowercase letters, numbers, dots, underscores, or hyphens.';
+    END IF;
+    IF v_email = '' THEN
+        v_email := v_username || '@sportsportal.com';
+    END IF;
+    IF position('@' IN v_email) = 0 THEN
+        RAISE EXCEPTION 'Please provide a valid email address.';
+    END IF;
+    IF length(coalesce(p_password, '')) < 6 THEN
+        RAISE EXCEPTION 'Password must be at least 6 characters.';
+    END IF;
+    IF v_name = '' THEN
+        v_name := v_username;
+    END IF;
+    IF v_role NOT IN ('admin', 'scorekeeper', 'athlete') THEN
+        RAISE EXCEPTION 'Role must be admin, scorekeeper, or athlete.';
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM public.profiles WHERE lower(username) = v_username) THEN
+        RAISE EXCEPTION 'Username "%" is already taken.', v_username USING ERRCODE = '23505';
+    END IF;
+    IF EXISTS (SELECT 1 FROM auth.users WHERE lower(email) = v_email) THEN
+        RAISE EXCEPTION 'Email "%" is already registered.', v_email USING ERRCODE = '23505';
+    END IF;
+
+    v_hash := extensions.crypt(p_password, extensions.gen_salt('bf', 10));
+
+    INSERT INTO auth.users (
+        instance_id, id, aud, role, email, encrypted_password,
+        email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+        confirmation_token, recovery_token, email_change_token_new, email_change,
+        created_at, updated_at, is_sso_user, is_anonymous
+    )
+    VALUES (
+        '00000000-0000-0000-0000-000000000000'::uuid,
+        v_uid,
+        'authenticated',
+        'authenticated',
+        v_email,
+        v_hash,
+        v_now,
+        '{"provider":"email","providers":["email"]}'::jsonb,
+        jsonb_build_object('username', v_username, 'full_name', v_name, 'role', v_role),
+        '', '', '', '',
+        v_now, v_now, false, false
+    );
+
+    INSERT INTO auth.identities (
+        id, user_id, provider_id, identity_data, provider,
+        last_sign_in_at, created_at, updated_at
+    )
+    VALUES (
+        gen_random_uuid(),
+        v_uid,
+        v_uid::text,
+        jsonb_build_object('sub', v_uid::text, 'email', v_email, 'email_verified', true, 'phone_verified', false),
+        'email',
+        v_now, v_now, v_now
+    );
+
+    INSERT INTO public.profiles (id, email, username, full_name, role, is_active, created_at, updated_at)
+    VALUES (v_uid, v_email, v_username, v_name, v_role, true, v_now, v_now)
+    ON CONFLICT (id) DO UPDATE
+        SET username = EXCLUDED.username,
+            full_name = EXCLUDED.full_name,
+            role = EXCLUDED.role,
+            is_active = true,
+            updated_at = v_now;
+
+    SELECT jsonb_build_object(
+        'id', id,
+        'username', username,
+        'email', email,
+        'full_name', full_name,
+        'role', role,
+        'is_active', is_active,
+        'avatar_url', avatar_url,
+        'created_at', created_at
+    )
+    INTO v_profile
+    FROM public.profiles
+    WHERE id = v_uid;
+
+    RETURN v_profile;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_create_user(text, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_create_user(text, text, text, text, text) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.admin_update_user(
+    p_user_id uuid,
+    p_username text DEFAULT NULL,
+    p_full_name text DEFAULT NULL,
+    p_role text DEFAULT NULL,
+    p_is_active boolean DEFAULT NULL,
+    p_new_password text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    caller_role text;
+    caller_id uuid := (SELECT auth.uid());
+    cur public.profiles%ROWTYPE;
+    v_username text;
+    v_name text;
+    v_role text;
+    v_active boolean;
+    v_profile jsonb;
+BEGIN
+    SELECT private.current_user_role() INTO caller_role;
+    IF caller_role <> 'admin' THEN
+        RAISE EXCEPTION 'Admin privileges required.' USING ERRCODE = '42501';
+    END IF;
+
+    SELECT * INTO cur FROM public.profiles WHERE id = p_user_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'User not found.';
+    END IF;
+
+    v_username := CASE WHEN p_username IS NOT NULL THEN lower(trim(p_username)) ELSE cur.username END;
+    v_name := CASE WHEN p_full_name IS NOT NULL THEN trim(p_full_name) ELSE cur.full_name END;
+    v_role := CASE WHEN p_role IS NOT NULL THEN lower(trim(p_role)) ELSE cur.role END;
+    v_active := COALESCE(p_is_active, cur.is_active);
+
+    IF v_username !~ '^[a-z0-9_.-]{2,32}$' THEN
+        RAISE EXCEPTION 'Username must be 2-32 lowercase letters, numbers, dots, underscores, or hyphens.';
+    END IF;
+    IF v_role NOT IN ('admin', 'scorekeeper', 'athlete') THEN
+        RAISE EXCEPTION 'Role must be admin, scorekeeper, or athlete.';
+    END IF;
+    IF p_user_id = caller_id AND (v_role <> 'admin' OR NOT v_active) THEN
+        RAISE EXCEPTION 'You cannot demote or deactivate your own admin account.';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.profiles WHERE lower(username) = v_username AND id <> p_user_id) THEN
+        RAISE EXCEPTION 'Username "%" is already taken.', v_username USING ERRCODE = '23505';
+    END IF;
+    IF p_new_password IS NOT NULL AND length(trim(p_new_password)) > 0 AND length(p_new_password) < 6 THEN
+        RAISE EXCEPTION 'New password must be at least 6 characters.';
+    END IF;
+
+    UPDATE public.profiles
+    SET username = v_username,
+        full_name = v_name,
+        role = v_role,
+        is_active = v_active,
+        updated_at = now()
+    WHERE id = p_user_id;
+
+    UPDATE auth.users
+    SET raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb)
+            || jsonb_build_object('username', v_username, 'full_name', v_name, 'role', v_role),
+        encrypted_password = CASE
+            WHEN p_new_password IS NOT NULL AND length(trim(p_new_password)) > 0 THEN
+                extensions.crypt(p_new_password, extensions.gen_salt('bf', 10))
+            ELSE encrypted_password
+        END,
+        updated_at = now()
+    WHERE id = p_user_id;
+
+    SELECT jsonb_build_object(
+        'id', id,
+        'username', username,
+        'email', email,
+        'full_name', full_name,
+        'role', role,
+        'is_active', is_active,
+        'avatar_url', avatar_url,
+        'created_at', created_at
+    )
+    INTO v_profile
+    FROM public.profiles
+    WHERE id = p_user_id;
+
+    RETURN v_profile;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_update_user(uuid, text, text, text, boolean, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_update_user(uuid, text, text, text, boolean, text) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.admin_delete_user(p_user_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    caller_role text;
+    caller_id uuid := (SELECT auth.uid());
+BEGIN
+    SELECT private.current_user_role() INTO caller_role;
+    IF caller_role <> 'admin' THEN
+        RAISE EXCEPTION 'Admin privileges required.' USING ERRCODE = '42501';
+    END IF;
+
+    IF p_user_id = caller_id THEN
+        RAISE EXCEPTION 'You cannot delete your own admin account.';
+    END IF;
+
+    DELETE FROM auth.users WHERE id = p_user_id;
+    IF NOT FOUND THEN
+        DELETE FROM public.profiles WHERE id = p_user_id;
+    END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_delete_user(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_delete_user(uuid) TO authenticated, service_role;

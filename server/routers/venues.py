@@ -10,13 +10,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 
 if __package__ and "." in __package__:
-    from ..dependencies import AuthUser, fetch_one, get_db, require_roles
+    from ..dependencies import AuthUser, fetch_one, get_db, log_activity, require_roles
     from ..models import VenueCreate, VenueUpdate
 else:
     _SERVER_DIR = str(Path(__file__).resolve().parent.parent)
     if _SERVER_DIR not in sys.path:
         sys.path.insert(0, _SERVER_DIR)
-    from dependencies import AuthUser, fetch_one, get_db, require_roles
+    from dependencies import AuthUser, fetch_one, get_db, log_activity, require_roles
     from models import VenueCreate, VenueUpdate
 
 router = APIRouter(tags=["venues"])
@@ -31,18 +31,20 @@ def list_venues(db: Any = Depends(get_db)) -> list[dict[str, Any]]:
 @router.post("/api/venues", status_code=status.HTTP_201_CREATED)
 def create_venue(
     body: VenueCreate,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     res = db.table("venues").insert(body.model_dump(mode="json")).execute()
-    return res.data[0]
+    created = res.data[0]
+    log_activity(db, user, "VENUE_CREATED", "venue", str(created["id"]), f"Added venue {created['name']}")
+    return created
 
 
 @router.patch("/api/venues/{venue_id}")
 def update_venue(
     venue_id: UUID,
     body: VenueUpdate,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     current = fetch_one(db, "venues", str(venue_id), "Venue")
@@ -50,14 +52,17 @@ def update_venue(
     if not updates:
         return current
     res = db.table("venues").update(updates).eq("id", str(venue_id)).execute()
-    return res.data[0] if res.data else current
+    updated = res.data[0] if res.data else current
+    log_activity(db, user, "VENUE_UPDATED", "venue", str(venue_id), f"Updated venue {updated['name']} ({updated.get('status')})")
+    return updated
 
 
 @router.delete("/api/venues/{venue_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_venue(
     venue_id: UUID,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> None:
-    fetch_one(db, "venues", str(venue_id), "Venue")
+    current = fetch_one(db, "venues", str(venue_id), "Venue")
     db.table("venues").delete().eq("id", str(venue_id)).execute()
+    log_activity(db, user, "VENUE_DELETED", "venue", str(venue_id), f"Deleted venue {current['name']}")

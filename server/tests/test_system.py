@@ -814,13 +814,135 @@ def test_proposal_modules_rbac_integrity_and_exports():
         assert r_sq.status_code == 200
         assert r_sq.json()["total_matches"] == 1
 
-        r_audit = client.get("/api/audit-logs")
-        assert r_audit.status_code == 200
-        assert any(row["action"] == "SCORE_CORRECTED" for row in r_audit.json())
+        # Non-admin blocked from System Audit Logs & audit CSV (403)
+        assert client.get("/api/audit-logs").status_code == 403
+        assert client.get("/api/reports/audit.csv").status_code == 403
 
-        for ep in ("teams.csv", "attendance.csv", "statistics.csv", "audit.csv"):
+        for ep in ("teams.csv", "attendance.csv", "statistics.csv"):
             r_exp = client.get(f"/api/reports/{ep}")
             assert r_exp.status_code == 200
             assert len(r_exp.text.strip()) > 0
+
+        # Admin can read System Audit Logs & export audit CSV
+        actor["user"] = AuthUser(id="admin-1", email="admin@test.local", role="admin", full_name="Admin")
+        r_audit = client.get("/api/audit-logs")
+        assert r_audit.status_code == 200
+        assert any(row["action"] == "SCORE_CORRECTED" for row in r_audit.json())
+        r_audit_csv = client.get("/api/reports/audit.csv")
+        assert r_audit_csv.status_code == 200
+        assert "SCORE_CORRECTED" in r_audit_csv.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_usernames_user_management_login_settings_event_teams_and_brackets():
+    mock_db = _seed_mock_db()
+    mock_db.store["profiles"] = [
+        {"id": "11111111-1111-4111-8111-111111111111", "username": "admin", "email": "admin@sportsportal.com", "full_name": "Tournament Admin", "role": "admin", "is_active": True},
+        {"id": "22222222-2222-4222-8222-222222222222", "username": "scorekeeper", "email": "scorekeeper@sportsportal.com", "full_name": "Official Scorekeeper", "role": "scorekeeper", "is_active": True},
+        {"id": "33333333-3333-4333-8333-333333333333", "username": "athlete", "email": "athlete@sportsportal.com", "full_name": "Varsity Athlete", "role": "athlete", "is_active": True},
+    ]
+    mock_db.store["site_settings"] = []
+    mock_db.store["announcements"] = []
+
+    bball_id = "b0000000-0000-4000-8000-000000000001"
+    chess_id = "b0000000-0000-4000-8000-000000000022"
+    actor = {"user": AuthUser(id="11111111-1111-4111-8111-111111111111", username="admin", email="admin@sportsportal.com", role="admin", full_name="Tournament Admin")}
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: actor["user"]
+    app.dependency_overrides[get_optional_user] = lambda: actor["user"]
+
+    try:
+        client = TestClient(app)
+
+        # 1. Resolve login identifier by username
+        assert client.post("/api/auth/resolve-login", json={"identifier": "admin"}).json()["email"] == "admin@sportsportal.com"
+        assert client.post("/api/auth/resolve-login", json={"identifier": "scorekeeper"}).json()["email"] == "scorekeeper@sportsportal.com"
+        assert client.post("/api/auth/resolve-login", json={"identifier": "athlete"}).json()["email"] == "athlete@sportsportal.com"
+        assert client.post("/api/auth/resolve-login", json={"identifier": "unknown_user"}).status_code == 404
+
+        # 2. Admin User Management CRUD & self-protection
+        assert len(client.get("/api/users").json()) == 3
+        r_new_u = client.post(
+            "/api/users",
+            json={"username": "sk_two", "full_name": "Second Official", "role": "scorekeeper", "password": "Password123!"},
+        )
+        assert r_new_u.status_code == 201
+        new_uid = r_new_u.json()["id"]
+        assert client.patch(f"/api/users/{new_uid}", json={"is_active": False}).json()["is_active"] is False
+        assert client.post("/api/auth/resolve-login", json={"identifier": "sk_two"}).status_code == 403
+        assert client.delete("/api/users/11111111-1111-4111-8111-111111111111").status_code == 400
+        assert client.delete(f"/api/users/{new_uid}").status_code == 204
+
+        # 3. Editable Login Page Settings (Admin write, public read)
+        r_put = client.put(
+            "/api/settings/login",
+            json={"brand_name": "CampusArena", "hero_title": "Welcome to Palaro Hub", "form_subtitle": "Enter your username"},
+        )
+        assert r_put.status_code == 200
+        assert client.get("/api/settings/login").json()["brand_name"] == "CampusArena"
+
+        # 4. Event creation with inline participating teams auto-enrolled across every included sport
+        houses = [
+            {"name": "White Eagles Society", "short_code": "WES", "color_hex": "#475569"},
+            {"name": "Golden Dragon", "short_code": "GD", "color_hex": "#d97706"},
+            {"name": "Black Bulls", "short_code": "BB", "color_hex": "#18181b"},
+            {"name": "Red Phoenix", "short_code": "RP", "color_hex": "#dc2626"},
+            {"name": "Gray Wolves", "short_code": "GW", "color_hex": "#64748b"},
+        ]
+        r_ev = client.post(
+            "/api/tournaments",
+            json={
+                "name": "Annual Palaro",
+                "season": "2026",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-20",
+                "included_sport_ids": [bball_id, chess_id],
+                "event_teams": houses,
+            },
+        )
+        assert r_ev.status_code == 201
+        ev = r_ev.json()
+        assert ev["enrolled_team_entries"] == 10  # 5 teams x 2 sports
+        bball_teams = [t for t in mock_db.store["teams"] if t["tournament_id"] == ev["id"] and t["sport_id"] == bball_id]
+        assert len(bball_teams) == 5
+
+        # 5. Generate 5-team Single-Elimination bracket with NO venues & skip_roster_check=True (auto-BYEs!)
+        start = datetime.now(timezone.utc) + timedelta(days=2)
+        r_br = client.post(
+            "/api/matches/generate/single-elimination",
+            json={
+                "tournament_id": ev["id"],
+                "sport_id": bball_id,
+                "division": "Men's",
+                "team_ids": [t["id"] for t in bball_teams],
+                "venue_ids": [],
+                "start_time": start.isoformat(),
+                "skip_roster_check": True,
+                "clear_existing": True,
+            },
+        )
+        assert r_br.status_code == 201
+        assert r_br.json()["created_count"] == 7  # 8-slot tree: 4 QF (3 BYEs + 1 play-in), 2 SF, 1 FINAL
+        byes = [m for m in r_br.json()["matches"] if m["score_details"].get("bye")]
+        assert len(byes) == 3
+
+        # 6. Role-targeted Schedule Announcements & non-admin blocks
+        client.post("/api/announcements", json={"category": "schedule", "title": "Athlete Call Time", "body": "Report 7AM", "target_role": "athlete", "priority": "important"})
+        client.post("/api/announcements", json={"category": "schedule", "title": "Table Briefing", "body": "Bring tablets", "target_role": "scorekeeper", "priority": "normal"})
+        client.post("/api/announcements", json={"category": "general", "title": "Opening Parade", "body": "Everyone at gym", "target_role": "all"})
+
+        assert len(client.get("/api/announcements").json()) == 3  # Admin sees all
+
+        actor["user"] = AuthUser(id="33333333-3333-4333-8333-333333333333", username="athlete", email="athlete@sportsportal.com", role="athlete", full_name="Varsity Athlete")
+        ath_notices = [a["title"] for a in client.get("/api/announcements").json()]
+        assert set(ath_notices) == {"Athlete Call Time", "Opening Parade"}
+        assert client.get("/api/users").status_code == 403
+        assert client.put("/api/settings/login", json={"brand_name": "Hack"}).status_code == 403
+
+        actor["user"] = AuthUser(id="22222222-2222-4222-8222-222222222222", username="scorekeeper", email="scorekeeper@sportsportal.com", role="scorekeeper", full_name="Official Scorekeeper")
+        sk_notices = [a["title"] for a in client.get("/api/announcements").json()]
+        assert set(sk_notices) == {"Table Briefing", "Opening Parade"}
+        assert client.get("/api/audit-logs").status_code == 403
     finally:
         app.dependency_overrides.clear()

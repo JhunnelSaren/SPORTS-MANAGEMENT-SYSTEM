@@ -8,6 +8,7 @@ export const state = {
   auth: null,
   api: null,
   activeEventId: '',
+  loginSettings: null,
   tournaments: [],
   sports: [],
   teams: [],
@@ -22,6 +23,7 @@ export const state = {
   equipmentLogs: [],
   announcements: [],
   auditLogs: [],
+  users: [],
   draftScheduleStack: [],
   filters: {
     eventsSub: 'events',
@@ -46,18 +48,29 @@ export const state = {
     opsSub: 'standings',
     standingsSportId: '',
     standingsDivision: '',
+    noticeCategory: '',
+    noticeRole: '',
     auditSearch: '',
     auditEntity: '',
+    auditRole: '',
+    usersSearch: '',
+    usersRole: '',
   },
 };
 
 let viewRenderer = async () => {};
+let shellSyncCallback = () => {};
 
 export function setViewRenderer(fn) {
   viewRenderer = fn;
 }
 
+export function setShellSyncCallback(fn) {
+  shellSyncCallback = fn;
+}
+
 export async function refreshCurrentView() {
+  shellSyncCallback();
   await viewRenderer();
 }
 
@@ -91,6 +104,41 @@ export function getVenue(id) {
 
 export function can(...roles) {
   return hasAnyRole(state.auth?.user?.role, roles);
+}
+
+export function getReadNoticeIds() {
+  const uid = state.auth?.user?.id || 'anon';
+  try {
+    const raw = localStorage.getItem(`sp_read_notices_${uid}`);
+    return new Set(raw ? JSON.parse(raw) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markNoticeRead(noticeId) {
+  const uid = state.auth?.user?.id || 'anon';
+  const ids = getReadNoticeIds();
+  ids.add(String(noticeId));
+  try {
+    localStorage.setItem(`sp_read_notices_${uid}`, JSON.stringify([...ids]));
+  } catch {}
+  shellSyncCallback();
+}
+
+export function markAllNoticesRead() {
+  const uid = state.auth?.user?.id || 'anon';
+  const ids = getReadNoticeIds();
+  (state.announcements || []).forEach((a) => ids.add(String(a.id)));
+  try {
+    localStorage.setItem(`sp_read_notices_${uid}`, JSON.stringify([...ids]));
+  } catch {}
+  shellSyncCallback();
+}
+
+export function getUnreadNotices() {
+  const readSet = getReadNoticeIds();
+  return (state.announcements || []).filter((a) => !readSet.has(String(a.id)));
 }
 
 export async function loadAllData() {
@@ -128,18 +176,24 @@ export async function loadAllData() {
     state.activeEventId = state.tournaments[0]?.id || '';
   }
 
-  if (!state.filters.standingsSportId) {
-    const evSports = getEventSports();
-    if (evSports.length) state.filters.standingsSportId = evSports[0].id;
+  const evSports = getEventSports();
+  if (!state.filters.standingsSportId || !evSports.some((s) => s.id === state.filters.standingsSportId)) {
+    state.filters.standingsSportId = evSports[0]?.id || '';
+  }
+  if (!state.filters.bracketSportId || !evSports.some((s) => s.id === state.filters.bracketSportId)) {
+    state.filters.bracketSportId = evSports[0]?.id || '';
   }
 
-  const [regs, att, stats, lb, eqLogs, logs] = await Promise.allSettled([
+  const isAdmin = can('admin');
+  const [regs, att, stats, lb, eqLogs, loginCfg, logs, users] = await Promise.allSettled([
     state.api.getRegistrations(),
     state.api.getAttendance(),
     state.api.getStatistics(),
     state.api.getStatisticsLeaderboard(),
     state.api.getEquipmentLogs(),
-    state.api.getAuditLogs(),
+    state.api.getLoginSettings(),
+    isAdmin ? state.api.getAuditLogs() : Promise.resolve([]),
+    isAdmin ? state.api.getUsers() : Promise.resolve([]),
   ]);
 
   state.registrations = regs.status === 'fulfilled' ? (regs.value || []) : [];
@@ -147,5 +201,9 @@ export async function loadAllData() {
   state.playerStats = stats.status === 'fulfilled' ? (stats.value || []) : [];
   state.statLeaderboard = lb.status === 'fulfilled' ? (lb.value || []) : [];
   state.equipmentLogs = eqLogs.status === 'fulfilled' ? (eqLogs.value || []) : [];
+  state.loginSettings = loginCfg.status === 'fulfilled' ? loginCfg.value : null;
   state.auditLogs = logs.status === 'fulfilled' ? (logs.value || []) : [];
+  state.users = users.status === 'fulfilled' ? (users.value || []) : [];
+
+  shellSyncCallback();
 }

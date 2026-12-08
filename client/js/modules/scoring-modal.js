@@ -354,11 +354,20 @@ export function openDynamicScoreModal(matchId) {
     }
 
     try {
-      await state.api.submitScore(matchId, { finalize, payload, correction_reason: correctionReason });
-      toast(finalize ? 'Result finalized and standings updated!' : 'Live progress saved.', 'success');
+      const result = await state.api.submitScore(matchId, { finalize, payload, correction_reason: correctionReason });
+      if (result?.match) {
+        const idx = state.matches.findIndex((x) => x.id === result.match.id);
+        if (idx >= 0) state.matches[idx] = { ...state.matches[idx], ...result.match };
+      }
+      if (result?.advanced_next_match) {
+        const nIdx = state.matches.findIndex((x) => x.id === result.advanced_next_match.id);
+        if (nIdx >= 0) state.matches[nIdx] = { ...state.matches[nIdx], ...result.advanced_next_match };
+      }
       closeModal();
+      await refreshCurrentView();
       await loadAllData();
       await refreshCurrentView();
+      toast(finalize ? 'Result finalized and bracket/standings updated!' : 'Live progress saved.', 'success');
     } catch (err) {
       toast(err.message, 'error');
     }

@@ -1,5 +1,6 @@
 /**
- * Module 4: Rosters Hub (Teams & Divisions, Players & Medical, Attendance & Box Score Stats).
+ * Module 4: Rosters Hub (Teams & Squads, Players Registry, Attendance & Box Score Stats).
+ * Medical Readiness completely removed.
  * 3-Role RBAC only (Admin, Scorekeeper, Athlete — Coach user removed).
  */
 
@@ -14,20 +15,33 @@ import {
   refreshCurrentView,
   state,
 } from '../state.js';
-import { closeModal, esc, fmtDateTime, getViewContainer, openModal, sortableTh, statusBadgeHtml, toast } from '../ui.js';
+import { closeModal, esc, getViewContainer, openModal, sortableTh, statusBadgeHtml, toast } from '../ui.js';
 
 export const rostersActions = {
-  'open-create-team': () => openCreateTeamModal(),
+  'open-create-team': () => openTeamModal(null),
+  'open-edit-team': (el) => openTeamModal(getTeam(el.dataset.teamId)),
+  'delete-team': async (el) => {
+    const tm = getTeam(el.dataset.teamId);
+    if (!tm || !window.confirm(`Delete team "${tm.name}" (${tm.division})?`)) return;
+    try {
+      await state.api.deleteTeam(tm.id);
+      toast(`Deleted team "${tm.name}".`, 'info');
+      await loadAllData();
+      await refreshCurrentView();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  },
   'open-roster-modal': (el) => openRosterModal(el.dataset.teamId),
   'open-add-athlete': () => openAthleteModal(null),
   'open-edit-athlete': (el) => openAthleteModal(getAthlete(el.dataset.athleteId)),
   'open-athlete-history': (el) => openAthleteHistoryModal(el.dataset.athleteId),
-  'toggle-medical': async (el) => {
+  'toggle-eligible': async (el) => {
     const ath = getAthlete(el.dataset.athleteId);
     if (!ath) return;
     try {
-      await state.api.updateAthlete(ath.id, { medical_clearance: !ath.medical_clearance });
-      toast(`Medical clearance ${!ath.medical_clearance ? 'Cleared' : 'Pending'}.`, 'success');
+      await state.api.updateAthlete(ath.id, { is_eligible: !ath.is_eligible });
+      toast(`${ath.full_name} marked ${!ath.is_eligible ? 'Eligible' : 'Ineligible'}.`, 'success');
       await loadAllData();
       await refreshCurrentView();
     } catch (err) {
@@ -36,10 +50,10 @@ export const rostersActions = {
   },
   'delete-athlete': async (el) => {
     const ath = getAthlete(el.dataset.athleteId);
-    if (!ath || !window.confirm(`Delete athlete "${ath.full_name}"?`)) return;
+    if (!ath || !window.confirm(`Delete player "${ath.full_name}"?`)) return;
     try {
       await state.api.deleteAthlete(ath.id);
-      toast('Athlete removed.', 'info');
+      toast('Player removed.', 'info');
       await loadAllData();
       await refreshCurrentView();
     } catch (err) {
@@ -61,7 +75,7 @@ export function renderRostersModule() {
   const subnavHtml = `
     <div class="subnav-pills" role="tablist" aria-label="Rosters Sub-Modules">
       <button type="button" class="subnav-btn" role="tab" aria-selected="${sub === 'teams'}" data-rosters-sub="teams">Teams (${state.teams.filter((t) => !activeEv || t.tournament_id === activeEv.id).length})</button>
-      <button type="button" class="subnav-btn" role="tab" aria-selected="${sub === 'athletes'}" data-rosters-sub="athletes">Players &amp; Medical (${state.athletes.length})</button>
+      <button type="button" class="subnav-btn" role="tab" aria-selected="${sub === 'athletes'}" data-rosters-sub="athletes">Players (${state.athletes.length})</button>
       <button type="button" class="subnav-btn" role="tab" aria-selected="${sub === 'attendance'}" data-rosters-sub="attendance">Attendance &amp; Box Scores</button>
     </div>
   `;
@@ -93,6 +107,10 @@ function renderTeamsSubView(container, subnavHtml, activeEv, evSports) {
     return true;
   });
 
+  const eventOpts = state.tournaments.length
+    ? state.tournaments.map((t) => `<option value="${esc(t.id)}" ${t.id === activeEv?.id ? 'selected' : ''}>${esc(t.name)} (${esc(t.season)})</option>`).join('')
+    : '<option value="">No Events Created</option>';
+
   container.innerHTML = `
     <div class="view-header">
       <div>
@@ -105,7 +123,8 @@ function renderTeamsSubView(container, subnavHtml, activeEv, evSports) {
     ${subnavHtml}
 
     <div class="toolbar">
-      <input type="search" id="teams-search" placeholder="Search team, division, or manager..." value="${esc(state.filters.teamsSearch || '')}" style="max-inline-size:280px;">
+      <select id="teams-event-filter" aria-label="Filter by Event" style="max-inline-size:230px;">${eventOpts}</select>
+      <input type="search" id="teams-search" placeholder="Search team, division, or manager..." value="${esc(state.filters.teamsSearch || '')}" style="max-inline-size:260px;">
       <select id="teams-sport-filter" style="max-inline-size:220px;">
         <option value="">All Included Sports</option>
         ${evSports.map((s) => `<option value="${esc(s.id)}" ${spFilter === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
@@ -118,16 +137,17 @@ function renderTeamsSubView(container, subnavHtml, activeEv, evSports) {
           const sp = getSport(t.sport_id);
           const cap = getAthlete(t.captain_player_id);
           const minP = sp?.min_players || 1;
-          const maxP = sp?.max_players || 1;
+          const maxP = sp?.max_players || 15;
           const cnt = Number(t.roster_count || 0);
           const pct = Math.min(100, Math.round((cnt / Math.max(1, minP)) * 100));
+          const color = t.color_hex || '#113b67';
           return `
             <article class="card">
               <div class="card-header-row">
                 <div style="display:flex; align-items:center; gap:0.65rem;">
                   ${t.logo_url
                     ? `<img src="${esc(t.logo_url)}" alt="${esc(t.name)}" style="inline-size:44px; block-size:44px; border-radius:50%; object-fit:cover;">`
-                    : `<span class="avatar-circle" style="inline-size:44px; block-size:44px;">${esc((t.short_code || t.name.slice(0, 2)).toUpperCase())}</span>`}
+                    : `<span class="avatar-circle" style="inline-size:44px; block-size:44px; background:${esc(color)}; color:#ffffff;">${esc((t.short_code || t.name.slice(0, 2)).toUpperCase())}</span>`}
                   <div>
                     <h2 style="margin:0; font-size:1.05rem;">${esc(t.name)}</h2>
                     <span class="hint">${esc(sp?.name || 'Sport')} · ${esc(t.division)}</span>
@@ -141,23 +161,41 @@ function renderTeamsSubView(container, subnavHtml, activeEv, evSports) {
               </div>
               <div>
                 <div style="display:flex; justify-content:space-between; font-size:0.8rem; margin-block-end:0.3rem;">
-                  <span>Roster Readiness</span>
+                  <span>Assigned Players</span>
                   <strong class="tabular-nums">${cnt} / ${minP} min (max ${maxP})</strong>
                 </div>
                 <div class="progress-track"><div class="progress-fill ${cnt >= minP ? 'ready' : ''}" style="inline-size:${pct}%;"></div></div>
               </div>
-              <div style="margin-block-start:auto;">
+              <div class="toolbar" style="margin-block-start:auto;">
                 <button type="button" class="btn btn-secondary btn-sm" data-action="open-roster-modal" data-team-id="${esc(t.id)}">
                   ${can('admin') ? 'Manage Roster' : 'View Roster'}
                 </button>
+                ${can('admin') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-team" data-team-id="${esc(t.id)}">Edit</button>` : ''}
+                ${can('admin') ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-team" data-team-id="${esc(t.id)}">Del</button>` : ''}
               </div>
             </article>
           `;
         }).join('')}
       </div>
-    ` : '<div class="card muted">No teams created yet for this Event &amp; Sport filter.</div>'}
+    ` : `
+      <div class="card" style="text-align:center; padding:2.25rem 1.5rem;">
+        <h2 style="margin-block-end:0.35rem;">No Teams Yet</h2>
+        <p class="muted" style="max-inline-size:500px; margin-inline:auto;">
+          ${activeEv
+            ? 'Add teams individually here, or edit your event in <strong>Events</strong> to enroll houses across all selected sports at once.'
+            : 'Create an Event first in <strong>Events</strong> and include your participating teams.'}
+        </p>
+        ${can('admin') && activeEv ? '<div style="margin-block-start:0.65rem;"><button type="button" class="btn btn-cerulean" data-action="open-create-team">+ Create Team</button></div>' : ''}
+      </div>
+    `}
   `;
 
+  document.getElementById('teams-event-filter')?.addEventListener('change', (e) => {
+    state.activeEventId = e.target.value;
+    state.filters.teamsSportId = '';
+    try { localStorage.setItem('sp_active_event_id', state.activeEventId); } catch {}
+    renderRostersModule();
+  });
   document.getElementById('teams-search').addEventListener('input', (e) => {
     state.filters.teamsSearch = e.target.value;
     renderRostersModule();
@@ -180,10 +218,10 @@ function renderAthletesSubView(container, subnavHtml) {
   container.innerHTML = `
     <div class="view-header">
       <div>
-        <h1>Players &amp; Medical Clearance</h1>
-        <p class="muted">Track unique player IDs, jersey numbers, medical status, and career game history.</p>
+        <h1>Players Directory</h1>
+        <p class="muted">Track unique player IDs, jersey numbers, tournament eligibility, and career game history.</p>
       </div>
-      ${can('admin') ? '<button type="button" class="btn btn-cerulean" data-action="open-add-athlete">+ Add Athlete</button>' : ''}
+      ${can('admin') ? '<button type="button" class="btn btn-cerulean" data-action="open-add-athlete">+ Add Player</button>' : ''}
     </div>
 
     ${subnavHtml}
@@ -201,11 +239,11 @@ function renderAthletesSubView(container, subnavHtml) {
         <thead>
           <tr>
             ${sortableTh('athletes-table', 0, 'Player #', 'text')}
-            ${sortableTh('athletes-table', 1, 'Athlete', 'text')}
+            ${sortableTh('athletes-table', 1, 'Player', 'text')}
             ${sortableTh('athletes-table', 2, 'Jersey', 'number')}
             ${sortableTh('athletes-table', 3, 'Gender / Status', 'text')}
             ${sortableTh('athletes-table', 4, 'Sport / Position', 'text')}
-            <th scope="col">Medical</th>
+            <th scope="col">Eligibility</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -230,10 +268,10 @@ function renderAthletesSubView(container, subnavHtml) {
                 <td data-label="Jersey" class="tabular-nums" data-sort-val="${a.jersey_number ?? -1}">${a.jersey_number != null ? `#${esc(a.jersey_number)}` : '-'}</td>
                 <td data-label="Status">${esc(a.gender || 'Open')} · ${statusBadgeHtml(a.status || 'ACTIVE')}</td>
                 <td data-label="Sport">${esc(sp?.name || 'General')} <div class="hint">${esc(a.position || '-')}</div></td>
-                <td data-label="Medical">
+                <td data-label="Eligibility">
                   ${can('admin')
-                    ? `<button type="button" class="btn btn-sm ${a.medical_clearance ? 'btn-cerulean' : 'btn-secondary'}" data-action="toggle-medical" data-athlete-id="${esc(a.id)}">${a.medical_clearance ? 'Cleared' : 'Pending'}</button>`
-                    : statusBadgeHtml(a.medical_clearance ? 'Cleared' : 'Pending')}
+                    ? `<button type="button" class="btn btn-sm ${a.is_eligible ? 'btn-cerulean' : 'btn-secondary'}" data-action="toggle-eligible" data-athlete-id="${esc(a.id)}">${a.is_eligible ? 'Eligible' : 'Ineligible'}</button>`
+                    : statusBadgeHtml(a.is_eligible ? 'Active' : 'Inactive')}
                 </td>
                 <td data-label="Actions">
                   <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
@@ -244,7 +282,7 @@ function renderAthletesSubView(container, subnavHtml) {
                 </td>
               </tr>
             `;
-          }).join('') : '<tr><td colspan="7" class="muted">No athletes found.</td></tr>'}
+          }).join('') : '<tr><td colspan="7" class="muted">No players added yet.</td></tr>'}
         </tbody>
       </table>
     </div>
@@ -261,9 +299,12 @@ function renderAthletesSubView(container, subnavHtml) {
 }
 
 async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
-  const mode = state.filters.rosterMode || 'attendance';
   const canEdit = can('admin', 'scorekeeper');
-  const evMatches = state.matches.filter((m) => !activeEv || m.tournament_id === activeEv.id);
+  if (!state.filters.rosterMode) {
+    state.filters.rosterMode = canEdit ? 'attendance' : 'leaders';
+  }
+  const mode = state.filters.rosterMode;
+  const evMatches = state.matches.filter((m) => (!activeEv || m.tournament_id === activeEv.id) && !m.score_details?.bye);
   if (!state.filters.attMatchId && evMatches.length) state.filters.attMatchId = evMatches[0].id;
   const selMatch = evMatches.find((m) => m.id === state.filters.attMatchId) || evMatches[0] || null;
 
@@ -288,7 +329,7 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
       } catch {}
     }
     if (!playersForMatch.length) {
-      playersForMatch = state.athletes.slice(0, 12).map((a) => ({ athlete: a, team_id: selMatch.team_a_id || null, team_name: 'Roster Pool' }));
+      playersForMatch = state.athletes.slice(0, 20).map((a) => ({ athlete: a, team_id: selMatch.team_a_id || null, team_name: 'Player Pool' }));
     }
   }
 
@@ -301,7 +342,7 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
           <thead>
             <tr>
               ${sortableTh('leaders-table', 0, 'Rank', 'number')}
-              ${sortableTh('leaders-table', 1, 'Athlete', 'text')}
+              ${sortableTh('leaders-table', 1, 'Player', 'text')}
               ${sortableTh('leaders-table', 2, 'Team', 'text')}
               ${sortableTh('leaders-table', 3, 'GP', 'number')}
               ${sortableTh('leaders-table', 4, 'Points', 'number')}
@@ -329,7 +370,7 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
     `;
   } else if (mode === 'boxscore') {
     const curStats = Object.fromEntries((state.playerStats || []).filter((s) => s.game_id === selMatch?.id).map((s) => [s.player_id || s.athlete_id, s]));
-    bodyHtml = selMatch ? `
+    bodyHtml = selMatch ? (playersForMatch.length ? `
       <form id="boxscore-form" class="card">
         <div class="table-wrapper">
           <table id="box-entry-table" class="responsive-stack">
@@ -358,12 +399,13 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
             </tbody>
           </table>
         </div>
-        ${canEdit ? '<div style="display:flex; justify-content:flex-end;"><button type="submit" class="btn btn-primary btn-sm">Save Box Score</button></div>' : ''}
+        ${canEdit ? '<div style="display:flex; justify-content:flex-end;"><button type="submit" class="btn btn-primary btn-sm">Save Box Score</button></div>' : '<div class="hint">View-only: Admins &amp; Scorekeepers record box scores.</div>'}
       </form>
-    ` : '<div class="card muted">Schedule a match first.</div>';
+    ` : '<div class="card muted">Add players in the <strong>Players</strong> tab and assign them to teams to enter box scores.</div>')
+      : '<div class="card muted">Schedule a match first to record player box scores.</div>';
   } else {
     const curAtt = Object.fromEntries((state.attendance || []).filter((a) => a.game_id === selMatch?.id).map((a) => [a.player_id || a.athlete_id, a]));
-    bodyHtml = selMatch ? `
+    bodyHtml = selMatch ? (playersForMatch.length ? `
       <form id="att-form" class="card">
         <div class="table-wrapper">
           <table id="att-entry-table" class="responsive-stack">
@@ -372,7 +414,6 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
               ${playersForMatch.map(({ athlete, team_id, team_name }) => {
                 const prev = curAtt[athlete.id] || {};
                 const st = (prev.status || 'PRESENT').toUpperCase();
-                const badgeCls = st === 'PRESENT' ? 'badge-mint' : st === 'ABSENT' ? 'badge-danger' : 'badge-amber';
                 return `
                   <tr data-pid="${esc(athlete.id)}" data-tid="${esc(team_id || '')}">
                     <th scope="row">${esc(athlete.full_name)} <span class="hint">${esc(athlete.player_number || '')}</span></th>
@@ -384,7 +425,7 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
                           <option value="ABSENT" ${st === 'ABSENT' ? 'selected' : ''}>ABSENT</option>
                           <option value="EXCUSED" ${st === 'EXCUSED' ? 'selected' : ''}>EXCUSED</option>
                         </select>
-                      ` : `<span class="badge ${badgeCls}">${esc(st)}</span>`}
+                      ` : statusBadgeHtml(st)}
                     </td>
                     <td data-label="Notes">
                       ${canEdit
@@ -399,7 +440,8 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
         </div>
         ${canEdit ? '<div style="display:flex; justify-content:flex-end;"><button type="submit" class="btn btn-primary btn-sm">Save Match Attendance</button></div>' : '<div class="hint">View-only: Admins &amp; Scorekeepers record roll calls.</div>'}
       </form>
-    ` : '<div class="card muted">Schedule a match first to record game attendance.</div>';
+    ` : '<div class="card muted">Add players in the <strong>Players</strong> tab first to take game attendance.</div>')
+      : '<div class="card muted">Schedule a match first to record game attendance.</div>';
   }
 
   container.innerHTML = `
@@ -410,7 +452,7 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
       </div>
       <div class="pill-tabs-sm">
         <button type="button" class="pill-tab-sm" data-rmode="attendance" aria-pressed="${mode === 'attendance'}">Roll Call</button>
-        <button type="button" class="pill-tab-sm" data-rmode="boxscore" aria-pressed="${mode === 'boxscore'}">Enter Box Score</button>
+        <button type="button" class="pill-tab-sm" data-rmode="boxscore" aria-pressed="${mode === 'boxscore'}">${canEdit ? 'Enter Box Score' : 'Box Scores'}</button>
         <button type="button" class="pill-tab-sm" data-rmode="leaders" aria-pressed="${mode === 'leaders'}">Season Leaders</button>
       </div>
     </div>
@@ -444,6 +486,7 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
       status: tr.querySelector('.att-st').value,
       notes: tr.querySelector('.att-note').value.trim() || null,
     }));
+    if (!entries.length) return;
     try {
       await state.api.saveGameAttendance(selMatch.id, entries);
       toast('Match attendance saved!', 'success');
@@ -463,6 +506,7 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
       fouls: Number(tr.querySelector('.st-fls').value || 0),
       minutes_played: Number(tr.querySelector('.st-min').value || 0),
     }));
+    if (!entries.length) return;
     try {
       await state.api.saveGameStatistics(selMatch.id, entries);
       toast('Box score saved!', 'success');
@@ -475,70 +519,105 @@ async function renderAttendanceStatsSubView(container, subnavHtml, activeEv) {
   });
 }
 
-function openCreateTeamModal() {
+function openTeamModal(existing = null) {
+  const isEdit = Boolean(existing);
   const activeEv = getActiveEvent();
-  if (!activeEv) return toast('Create an Event first.', 'warning');
+  if (!isEdit && !activeEv) return toast('Create an Event first.', 'warning');
   const evSports = getEventSports(activeEv);
+  if (!isEdit && !evSports.length) return toast('Add at least one sport to this event first.', 'warning');
 
-  openModal(`Create Team · ${activeEv.name}`, `
+  openModal(isEdit ? `Edit Team · ${existing.name}` : `Create Team · ${activeEv.name}`, `
     <form id="create-team-form">
       <div class="form-grid-2">
-        <div class="field">
-          <label for="tm-sport">Included Sport *</label>
-          <select id="tm-sport" required>
-            ${evSports.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${s.min_players}–${s.max_players})</option>`).join('')}
-          </select>
-        </div>
-        <div class="field"><label for="tm-div">Division *</label><select id="tm-div" required></select></div>
-        <div class="field"><label for="tm-name">Team Name *</label><input id="tm-name" required placeholder="e.g. Blue Eagles"></div>
-        <div class="field"><label for="tm-code">Short Code</label><input id="tm-code" maxlength="8" placeholder="BEG"></div>
-        <div class="field"><label for="tm-mgr">Manager / Coordinator</label><input id="tm-mgr" placeholder="Optional team coordinator name"></div>
-        <div class="field">
-          <label for="tm-cap">Team Captain</label>
-          <select id="tm-cap">
-            <option value="">None selected</option>
-            ${state.athletes.filter((a) => a.is_eligible).map((a) => `<option value="${esc(a.id)}">${esc(a.full_name)}</option>`).join('')}
-          </select>
-        </div>
+        ${!isEdit ? `
+          <div class="field">
+            <label for="tm-sport">Included Sport *</label>
+            <select id="tm-sport" required>
+              ${evSports.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${s.min_players}–${s.max_players})</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label for="tm-div">Division *</label><select id="tm-div" required></select></div>
+        ` : `
+          <div class="field"><label for="tm-div-txt">Division *</label><input id="tm-div-txt" required value="${esc(existing.division || 'Open')}"></div>
+          <div class="field">
+            <label for="tm-status">Status</label>
+            <select id="tm-status">
+              <option value="active" ${existing.status === 'active' ? 'selected' : ''}>Active</option>
+              <option value="pending" ${existing.status === 'pending' ? 'selected' : ''}>Pending</option>
+              <option value="disqualified" ${existing.status === 'disqualified' ? 'selected' : ''}>Disqualified</option>
+              <option value="withdrawn" ${existing.status === 'withdrawn' ? 'selected' : ''}>Withdrawn</option>
+            </select>
+          </div>
+        `}
+        <div class="field"><label for="tm-name">Team Name *</label><input id="tm-name" required value="${esc(existing?.name || '')}" placeholder="e.g. White Eagles Society"></div>
+        <div class="field"><label for="tm-code">Short Code</label><input id="tm-code" maxlength="8" value="${esc(existing?.short_code || '')}" placeholder="WES"></div>
+        <div class="field"><label for="tm-color">Team Color</label><input type="color" id="tm-color" value="${esc(existing?.color_hex || '#113b67')}" style="block-size:40px; padding:0.15rem; cursor:pointer;"></div>
+        <div class="field"><label for="tm-mgr">Manager / Coordinator</label><input id="tm-mgr" value="${esc(existing?.manager_name || '')}" placeholder="Optional coordinator name"></div>
       </div>
       <div class="field">
-        <label for="tm-athletes">Select Initial Roster (Ctrl/Cmd for multiple)</label>
-        <select id="tm-athletes" multiple size="5">
-          ${state.athletes.filter((a) => a.is_eligible).map((a) => `<option value="${esc(a.id)}">${esc(a.full_name)} ${a.jersey_number != null ? `(#${esc(a.jersey_number)})` : ''}</option>`).join('')}
+        <label for="tm-cap">Team Captain</label>
+        <select id="tm-cap">
+          <option value="">None selected</option>
+          ${state.athletes.filter((a) => a.is_eligible).map((a) => `<option value="${esc(a.id)}" ${existing?.captain_player_id === a.id ? 'selected' : ''}>${esc(a.full_name)}</option>`).join('')}
         </select>
       </div>
+      ${!isEdit && state.athletes.length ? `
+        <div class="field">
+          <label for="tm-athletes">Select Initial Roster (Ctrl/Cmd for multiple)</label>
+          <select id="tm-athletes" multiple size="5">
+            ${state.athletes.filter((a) => a.is_eligible).map((a) => `<option value="${esc(a.id)}">${esc(a.full_name)} ${a.jersey_number != null ? `(#${esc(a.jersey_number)})` : ''}</option>`).join('')}
+          </select>
+        </div>
+      ` : ''}
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>
-        <button type="submit" class="btn btn-primary">Create Team</button>
+        <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Create Team'}</button>
       </div>
     </form>
   `);
 
-  const spSel = document.getElementById('tm-sport');
-  const divSel = document.getElementById('tm-div');
-  const syncDivs = () => {
-    const sp = getSport(spSel.value);
-    const divs = sp?.divisions?.length ? sp.divisions : ['Open'];
-    divSel.innerHTML = divs.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
-  };
-  spSel.addEventListener('change', syncDivs);
-  syncDivs();
+  if (!isEdit) {
+    const spSel = document.getElementById('tm-sport');
+    const divSel = document.getElementById('tm-div');
+    const syncDivs = () => {
+      const sp = getSport(spSel.value);
+      const divs = sp?.divisions?.length ? sp.divisions : ['Open'];
+      divSel.innerHTML = divs.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+    };
+    spSel.addEventListener('change', syncDivs);
+    syncDivs();
+  }
 
   document.getElementById('create-team-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const athIds = [...document.getElementById('tm-athletes').selectedOptions].map((o) => o.value);
     try {
-      await state.api.createTeam({
-        tournament_id: activeEv.id,
-        sport_id: spSel.value,
-        name: document.getElementById('tm-name').value.trim(),
-        short_code: document.getElementById('tm-code').value.trim() || null,
-        division: divSel.value,
-        manager_name: document.getElementById('tm-mgr').value.trim() || null,
-        captain_player_id: document.getElementById('tm-cap').value || null,
-        athlete_ids: athIds,
-      });
-      toast('Team created cleanly!', 'success');
+      if (isEdit) {
+        await state.api.updateTeam(existing.id, {
+          name: document.getElementById('tm-name').value.trim(),
+          short_code: document.getElementById('tm-code').value.trim() || null,
+          division: document.getElementById('tm-div-txt').value.trim(),
+          color_hex: document.getElementById('tm-color').value,
+          manager_name: document.getElementById('tm-mgr').value.trim() || null,
+          captain_player_id: document.getElementById('tm-cap').value || null,
+          status: document.getElementById('tm-status').value,
+        });
+        toast('Team updated!', 'success');
+      } else {
+        const athSel = document.getElementById('tm-athletes');
+        const athIds = athSel ? [...athSel.selectedOptions].map((o) => o.value) : [];
+        await state.api.createTeam({
+          tournament_id: activeEv.id,
+          sport_id: document.getElementById('tm-sport').value,
+          name: document.getElementById('tm-name').value.trim(),
+          short_code: document.getElementById('tm-code').value.trim() || null,
+          division: document.getElementById('tm-div').value,
+          color_hex: document.getElementById('tm-color').value,
+          manager_name: document.getElementById('tm-mgr').value.trim() || null,
+          captain_player_id: document.getElementById('tm-cap').value || null,
+          athlete_ids: athIds,
+        });
+        toast('Team created cleanly!', 'success');
+      }
       closeModal();
       await loadAllData();
       await refreshCurrentView();
@@ -564,25 +643,26 @@ async function openRosterModal(teamId) {
       ${can('admin') ? `
         <form id="add-roster-form" style="display:flex; gap:0.5rem; margin-block-end:1rem; flex-wrap:wrap;">
           <select id="rm-ath-id" style="flex:1;" required>
-            <option value="">Select eligible player to add...</option>
+            <option value="">${available.length ? 'Select eligible player to add...' : 'No eligible players left — add players in the Players tab'}</option>
             ${available.map((a) => `<option value="${esc(a.id)}">${esc(a.full_name)} (${esc(a.player_number || 'PLR')})</option>`).join('')}
           </select>
-          <button type="submit" class="btn btn-primary btn-sm">+ Add Player</button>
+          <button type="submit" class="btn btn-primary btn-sm" ${!available.length ? 'disabled' : ''}>+ Add Player</button>
         </form>
       ` : ''}
 
       <div class="table-wrapper">
         <table>
-          <thead><tr><th>Player</th><th>Role</th><th>Medical</th>${can('admin') ? '<th>Remove</th>' : ''}</tr></thead>
+          <thead><tr><th>Player</th><th>Jersey</th><th>Role</th><th>Status</th>${can('admin') ? '<th>Remove</th>' : ''}</tr></thead>
           <tbody>
             ${members.length ? members.map((m) => `
               <tr>
-                <th>${esc(m.athlete?.full_name || 'Player')}</th>
+                <th>${esc(m.athlete?.full_name || 'Player')} <span class="hint">${esc(m.athlete?.player_number || '')}</span></th>
+                <td class="tabular-nums">${m.jersey_number != null ? `#${esc(m.jersey_number)}` : '-'}</td>
                 <td>${esc(m.role_in_team || 'Player')}</td>
-                <td>${statusBadgeHtml(m.athlete?.medical_clearance ? 'Cleared' : 'Pending')}</td>
+                <td>${statusBadgeHtml(m.athlete?.is_eligible !== false ? 'Active' : 'Inactive')}</td>
                 ${can('admin') ? `<td><button type="button" class="btn btn-danger btn-sm rm-member-btn" data-aid="${esc(m.athlete_id)}">Remove</button></td>` : ''}
               </tr>
-            `).join('') : '<tr><td colspan="4" class="muted">No players on this roster yet.</td></tr>'}
+            `).join('') : `<tr><td colspan="${can('admin') ? 5 : 4}" class="muted">No players assigned to this roster yet.</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -621,11 +701,11 @@ async function openRosterModal(teamId) {
 
 function openAthleteModal(existing = null) {
   const isEdit = Boolean(existing);
-  openModal(isEdit ? `Edit Athlete: ${existing.full_name}` : 'Add New Athlete', `
+  openModal(isEdit ? `Edit Player: ${existing.full_name}` : 'Add New Player', `
     <form id="athlete-form">
       <div class="form-grid-2">
         <div class="field"><label for="ath-name">Full Name *</label><input id="ath-name" required value="${esc(existing?.full_name || '')}"></div>
-        <div class="field"><label for="ath-pnum">Player ID # (Auto if blank)</label><input id="ath-pnum" value="${esc(existing?.player_number || '')}" placeholder="e.g. PLR-0020"></div>
+        <div class="field"><label for="ath-pnum">Player ID # (Auto if blank)</label><input id="ath-pnum" value="${esc(existing?.player_number || '')}" placeholder="e.g. PLR-0001"></div>
         <div class="field"><label for="ath-email">Email</label><input type="email" id="ath-email" value="${esc(existing?.email || '')}"></div>
         <div class="field">
           <label for="ath-gender">Gender</label>
@@ -637,7 +717,7 @@ function openAthleteModal(existing = null) {
           </select>
         </div>
         <div class="field"><label for="ath-jersey">Jersey #</label><input type="number" id="ath-jersey" min="0" max="999" value="${existing?.jersey_number ?? ''}"></div>
-        <div class="field"><label for="ath-pos">Position</label><input id="ath-pos" value="${esc(existing?.position || '')}"></div>
+        <div class="field"><label for="ath-pos">Position / Event</label><input id="ath-pos" value="${esc(existing?.position || '')}"></div>
         <div class="field">
           <label for="ath-sport">Primary Sport</label>
           <select id="ath-sport">
@@ -653,13 +733,13 @@ function openAthleteModal(existing = null) {
           </select>
         </div>
       </div>
-      <div class="form-grid-2">
-        <label class="checkbox-row"><input type="checkbox" id="ath-med" ${existing?.medical_clearance ? 'checked' : ''}><span>Medical Clearance Verified</span></label>
-        <label class="checkbox-row"><input type="checkbox" id="ath-elig" ${existing?.is_eligible ?? true ? 'checked' : ''}><span>Tournament Eligible</span></label>
-      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="ath-elig" ${existing?.is_eligible ?? true ? 'checked' : ''}>
+        <span>Tournament Eligible</span>
+      </label>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>
-        <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Add Athlete'}</button>
+        <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Add Player'}</button>
       </div>
     </form>
   `);
@@ -675,16 +755,16 @@ function openAthleteModal(existing = null) {
       position: document.getElementById('ath-pos').value.trim() || null,
       primary_sport_id: document.getElementById('ath-sport').value || null,
       status: document.getElementById('ath-status').value,
-      medical_clearance: document.getElementById('ath-med').checked,
+      medical_clearance: true,
       is_eligible: document.getElementById('ath-elig').checked,
     };
     try {
       if (isEdit) {
         await state.api.updateAthlete(existing.id, payload);
-        toast('Athlete updated.', 'success');
+        toast('Player updated.', 'success');
       } else {
         await state.api.createAthlete(payload);
-        toast('Athlete added!', 'success');
+        toast('Player added!', 'success');
       }
       closeModal();
       await loadAllData();
@@ -706,16 +786,12 @@ async function openAthleteHistoryModal(athleteId) {
         <div class="card"><div class="hint">Player ID</div><div class="hero-metric" style="font-size:1.35rem;">${esc(a.player_number || 'PLR')}</div></div>
         <div class="card"><div class="hint">Box Score Career</div><div class="hero-metric" style="font-size:1.35rem;">${s.games_played ?? 0}G · ${s.total_points ?? 0} PTS</div></div>
         <div class="card"><div class="hint">Assists / Fouls</div><div class="hero-metric" style="font-size:1.35rem;">${s.total_assists ?? 0} AST / ${s.total_fouls ?? 0} FLS</div></div>
-        <div class="card"><div class="hint">Attendance</div><div class="hero-metric" style="font-size:1.35rem;">${at.PRESENT ?? 0}P · ${at.ABSENT ?? 0}A · ${at.EXCUSED ?? 0}E</div></div>
-      </div>
-      <div style="margin-block-start:1rem;">
-        <strong>Teams:</strong>
-        ${(h.teams || []).length ? h.teams.map((t) => `<span class="badge badge-navy">${esc(t.name)}</span>`).join(' ') : '<span class="muted">Not assigned yet.</span>'}
+        <div class="card"><div class="hint">Attendance</div><div class="hero-metric" style="font-size:1.35rem;">${at.PRESENT ?? 0}P / ${at.ABSENT ?? 0}A / ${at.EXCUSED ?? 0}E</div></div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-primary btn-sm" data-action="close-modal">Close</button>
+        <button type="button" class="btn btn-primary btn-sm" data-action="close-modal">Done</button>
       </div>
-    `);
+    `, true);
   } catch (err) {
     toast(err.message, 'error');
   }

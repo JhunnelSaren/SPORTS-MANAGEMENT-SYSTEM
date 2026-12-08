@@ -96,11 +96,20 @@ class SportUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 
+class EventTeamInput(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    short_code: Optional[str] = Field(None, max_length=10)
+    color_hex: Optional[str] = Field("#113b67", max_length=16)
+    manager_name: Optional[str] = Field(None, max_length=120)
+    division: Optional[str] = Field(None, max_length=80)
+
+
 class TournamentCreate(BaseModel):
-    name: str = Field(..., min_length=3, max_length=150)
+    name: str = Field(..., min_length=2, max_length=150)
     season: str = Field("2026", min_length=2, max_length=30)
     sport_id: Optional[UUID] = None
     included_sport_ids: list[UUID] = Field(default_factory=list)
+    event_teams: list[EventTeamInput] = Field(default_factory=list)
     category_name: Optional[str] = Field(None, max_length=80)
     format: str = "MIXED"
     start_date: date
@@ -124,10 +133,11 @@ class TournamentCreate(BaseModel):
 
 
 class TournamentUpdate(BaseModel):
-    name: Optional[str] = Field(None, min_length=3, max_length=150)
+    name: Optional[str] = Field(None, min_length=2, max_length=150)
     season: Optional[str] = Field(None, min_length=2, max_length=30)
     sport_id: Optional[UUID] = None
     included_sport_ids: Optional[list[UUID]] = None
+    event_teams: Optional[list[EventTeamInput]] = None
     category_name: Optional[str] = Field(None, max_length=80)
     format: Optional[str] = None
     start_date: Optional[date] = None
@@ -207,6 +217,7 @@ class TeamCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     short_code: Optional[str] = Field(None, max_length=10)
     division: str = Field("Open", min_length=1, max_length=80)
+    color_hex: Optional[str] = Field("#113b67", max_length=16)
     manager_name: Optional[str] = Field(None, max_length=120)
     captain_player_id: Optional[UUID] = None
     logo_url: Optional[str] = None
@@ -218,6 +229,7 @@ class TeamUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     short_code: Optional[str] = Field(None, max_length=10)
     division: Optional[str] = Field(None, min_length=1, max_length=80)
+    color_hex: Optional[str] = Field(None, max_length=16)
     manager_name: Optional[str] = Field(None, max_length=120)
     captain_player_id: Optional[UUID] = None
     logo_url: Optional[str] = None
@@ -281,6 +293,7 @@ class MatchCreate(BaseModel):
     scheduled_start: datetime
     scheduled_end: datetime
     notes: Optional[str] = None
+    skip_roster_check: bool = False
 
     @model_validator(mode="after")
     def validate_schedule_and_sides(self) -> "MatchCreate":
@@ -321,11 +334,13 @@ class RoundRobinGenerateRequest(BaseModel):
     sport_id: UUID
     division: str = Field("Open", min_length=1, max_length=80)
     team_ids: list[UUID] = Field(..., min_length=2)
-    venue_ids: list[UUID] = Field(..., min_length=1)
+    venue_ids: list[UUID] = Field(default_factory=list)
     start_time: datetime
     match_duration_minutes: int = Field(60, ge=10, le=480)
     buffer_minutes: int = Field(15, ge=0, le=240)
     double_round_robin: bool = False
+    skip_roster_check: bool = False
+    clear_existing: bool = False
 
 
 class EliminationGenerateRequest(BaseModel):
@@ -333,17 +348,19 @@ class EliminationGenerateRequest(BaseModel):
     sport_id: UUID
     division: str = Field("Open", min_length=1, max_length=80)
     team_ids: list[UUID] = Field(..., min_length=2)
-    venue_ids: list[UUID] = Field(..., min_length=1)
+    venue_ids: list[UUID] = Field(default_factory=list)
     start_time: datetime
     match_duration_minutes: int = Field(60, ge=10, le=480)
     buffer_minutes: int = Field(15, ge=0, le=240)
+    skip_roster_check: bool = False
+    clear_existing: bool = False
 
 
 class HeatGenerateRequest(BaseModel):
     tournament_id: UUID
     sport_id: UUID
     division: str = Field("Open", min_length=1, max_length=80)
-    venue_id: UUID
+    venue_id: Optional[UUID] = None
     start_time: datetime
     heat_duration_minutes: int = Field(30, ge=5, le=240)
     buffer_minutes: int = Field(10, ge=0, le=120)
@@ -472,11 +489,68 @@ class EquipmentActionRequest(BaseModel):
 
 class AnnouncementCreate(BaseModel):
     tournament_id: Optional[UUID] = None
+    sport_id: Optional[UUID] = None
+    category: Literal["general", "schedule", "alert"] = "general"
     title: str = Field(..., min_length=3, max_length=160)
     body: str = Field(..., min_length=3, max_length=4000)
+    venue_name: Optional[str] = Field(None, max_length=160)
+    event_datetime: Optional[datetime] = None
     priority: Literal["normal", "important", "urgent"] = "normal"
     target_role: Literal["all", "admin", "scorekeeper", "athlete"] = "all"
     is_pinned: bool = False
+
+
+class AnnouncementUpdate(BaseModel):
+    tournament_id: Optional[UUID] = None
+    sport_id: Optional[UUID] = None
+    category: Optional[Literal["general", "schedule", "alert"]] = None
+    title: Optional[str] = Field(None, min_length=3, max_length=160)
+    body: Optional[str] = Field(None, min_length=3, max_length=4000)
+    venue_name: Optional[str] = Field(None, max_length=160)
+    event_datetime: Optional[datetime] = None
+    priority: Optional[Literal["normal", "important", "urgent"]] = None
+    target_role: Optional[Literal["all", "admin", "scorekeeper", "athlete"]] = None
+    is_pinned: Optional[bool] = None
+
+
+# ----------------------------------------------------------------------------
+# Auth Resolution, Admin User Management & Editable Login Page Settings
+# ----------------------------------------------------------------------------
+class LoginResolveRequest(BaseModel):
+    identifier: str = Field(..., min_length=1, max_length=160)
+
+
+class AdminUserCreate(BaseModel):
+    username: str = Field(..., min_length=2, max_length=32, pattern=r"^[a-zA-Z0-9_.-]{2,32}$")
+    email: Optional[str] = Field(None, max_length=160)
+    password: str = Field(..., min_length=6, max_length=128)
+    full_name: str = Field(..., min_length=2, max_length=120)
+    role: UserRole = UserRole.ATHLETE
+
+
+class AdminUserUpdate(BaseModel):
+    username: Optional[str] = Field(None, min_length=2, max_length=32, pattern=r"^[a-zA-Z0-9_.-]{2,32}$")
+    full_name: Optional[str] = Field(None, min_length=2, max_length=120)
+    role: Optional[UserRole] = None
+    is_active: Optional[bool] = None
+    new_password: Optional[str] = Field(None, min_length=6, max_length=128)
+
+
+class LoginSettingsUpdate(BaseModel):
+    brand_name: Optional[str] = Field(None, min_length=1, max_length=60)
+    hero_title: Optional[str] = Field(None, min_length=1, max_length=160)
+    hero_description: Optional[str] = Field(None, min_length=1, max_length=800)
+    feature_1_title: Optional[str] = Field(None, max_length=140)
+    feature_1_body: Optional[str] = Field(None, max_length=400)
+    feature_2_title: Optional[str] = Field(None, max_length=140)
+    feature_2_body: Optional[str] = Field(None, max_length=400)
+    feature_3_title: Optional[str] = Field(None, max_length=140)
+    feature_3_body: Optional[str] = Field(None, max_length=400)
+    hero_footer: Optional[str] = Field(None, max_length=240)
+    form_title: Optional[str] = Field(None, min_length=1, max_length=120)
+    form_subtitle: Optional[str] = Field(None, max_length=240)
+    register_title: Optional[str] = Field(None, max_length=140)
+    register_description: Optional[str] = Field(None, max_length=500)
 
 
 # ----------------------------------------------------------------------------

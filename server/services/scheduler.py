@@ -111,16 +111,17 @@ def _find_next_available_slot(
     athlete_ids: Optional[list[str]] = None,
     participants_by_match: Optional[dict[str, list[dict[str, Any]]]] = None,
     preferred_venue_idx: int = 0,
-) -> tuple[str, datetime, datetime]:
-    """Find the earliest conflict-free (venue_id, start, end) slot across candidate venues."""
+) -> tuple[Optional[str], datetime, datetime]:
+    """Find the earliest conflict-free (venue_id, start, end) slot across candidate venues (or TBD)."""
     slot_start = parse_iso_datetime(candidate_start)
     duration = timedelta(minutes=duration_minutes)
     step = timedelta(minutes=max(step_minutes, 5))
+    candidates: list[Optional[str]] = [str(v) for v in venue_ids if v] or [None]
 
     for _ in range(500):
         slot_end = slot_start + duration
-        for offset in range(len(venue_ids)):
-            venue_id = venue_ids[(preferred_venue_idx + offset) % len(venue_ids)]
+        for offset in range(len(candidates)):
+            venue_id = candidates[(preferred_venue_idx + offset) % len(candidates)]
             conflicts = check_schedule_conflicts(
                 existing_matches=existing_matches,
                 venue_id=venue_id,
@@ -153,8 +154,7 @@ def generate_round_robin_matches(
     unique_teams = list(dict.fromkeys(str(t) for t in team_ids))
     if len(unique_teams) < 2:
         raise ValueError("Round-robin requires at least 2 distinct teams.")
-    if not venue_ids:
-        raise ValueError("At least 1 venue_id is required.")
+    safe_venues = [str(v) for v in (venue_ids or []) if v]
 
     pool: list[Optional[str]] = list(unique_teams)
     if len(pool) % 2 == 1:
@@ -193,7 +193,7 @@ def generate_round_robin_matches(
         for match_idx, (team_a, team_b) in enumerate(round_pairs, start=1):
             venue_id, s_start, s_end = _find_next_available_slot(
                 existing_matches=known_matches,
-                venue_ids=[str(v) for v in venue_ids],
+                venue_ids=safe_venues,
                 candidate_start=round_cursor,
                 duration_minutes=match_duration_minutes,
                 step_minutes=step_minutes,
@@ -270,8 +270,7 @@ def generate_single_elimination_matches(
     unique_teams = list(dict.fromkeys(str(t) for t in team_ids))
     if len(unique_teams) < 2:
         raise ValueError("Single elimination requires at least 2 distinct teams.")
-    if not venue_ids:
-        raise ValueError("At least 1 venue_id is required.")
+    safe_venues = [str(v) for v in (venue_ids or []) if v]
 
     bracket_size = 1 << (len(unique_teams) - 1).bit_length()
     total_rounds = int(math.log2(bracket_size))
@@ -307,7 +306,7 @@ def generate_single_elimination_matches(
                     "id": round_match_ids[r_idx][m_idx],
                     "tournament_id": str(tournament_id),
                     "sport_id": str(sport_id),
-                    "venue_id": str(venue_ids[0]),
+                    "venue_id": safe_venues[0] if safe_venues else None,
                     "division": division,
                     "match_format": "single_elimination",
                     "round_number": round_num,
@@ -357,7 +356,7 @@ def generate_single_elimination_matches(
             teams_in_match = [t for t in (row["team_a_id"], row["team_b_id"]) if t]
             venue_id, s_start, s_end = _find_next_available_slot(
                 existing_matches=known_matches,
-                venue_ids=[str(v) for v in venue_ids],
+                venue_ids=safe_venues,
                 candidate_start=round_cursor,
                 duration_minutes=match_duration_minutes,
                 step_minutes=step_minutes,
@@ -381,7 +380,7 @@ def generate_heat_matches(
     tournament_id: str,
     sport_id: str,
     division: str,
-    venue_id: str,
+    venue_id: Optional[str],
     start_time: datetime,
     heat_duration_minutes: int = 30,
     buffer_minutes: int = 10,
@@ -423,7 +422,7 @@ def generate_heat_matches(
 
         chosen_venue, s_start, s_end = _find_next_available_slot(
             existing_matches=known_matches,
-            venue_ids=[str(venue_id)],
+            venue_ids=[str(venue_id)] if venue_id else [],
             candidate_start=cursor,
             duration_minutes=heat_duration_minutes,
             step_minutes=step_minutes,

@@ -1,5 +1,6 @@
 /**
  * Supabase Auth session management & 3-Role RBAC helpers (Admin, Scorekeeper, Athlete).
+ * Supports signing in with username (e.g. "admin", "scorekeeper", "athlete") OR email.
  * Demo Mode removed — uses real Supabase Authentication cleanly.
  */
 
@@ -30,28 +31,86 @@ export function resetSupabaseClientCache() {
   cachedKeySignature = '';
 }
 
-export async function signInWithEmail(email, password) {
+async function resolveIdentifierToEmail(identifier) {
+  const cleaned = String(identifier || '').trim().toLowerCase();
+  if (!cleaned) {
+    throw new Error('Please enter your username or email.');
+  }
+
+  const cfg = getAppConfig();
+  // 1. Try FastAPI resolver first
+  try {
+    const res = await fetch(`${cfg.API_BASE_URL}/api/auth/resolve-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ identifier: cleaned }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.email) return data.email;
+    } else if (res.status === 403 || res.status === 404) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || 'Username not found or account disabled.');
+    }
+  } catch (err) {
+    // Re-throw explicit auth validation errors; fall through to Supabase RPC on network errors
+    if (err && /not found|deactivated|disabled/i.test(err.message || '')) {
+      throw err;
+    }
+  }
+
+  // 2. Fallback to direct Supabase RPC
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { data, error } = await supabase.rpc('resolve_login_email', { p_identifier: cleaned });
+    if (error) {
+      if (/ACCOUNT_DISABLED/i.test(error.message || '')) {
+        throw new Error('This account has been deactivated by an administrator.');
+      }
+    } else if (data) {
+      return String(data);
+    } else if (!cleaned.includes('@')) {
+      throw new Error('Username not found. Check your username or email and try again.');
+    }
+  }
+
+  if (cleaned.includes('@')) return cleaned;
+  throw new Error('Username not found. Check your username or email and try again.');
+}
+
+export async function signInWithIdentifier(identifier, password) {
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error('Supabase configuration is missing. Check Server & Database Settings.');
   }
+  const email = await resolveIdentifierToEmail(identifier);
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) throw error;
+  if (error) {
+    throw new Error('Invalid username/email or password.');
+  }
   return data;
 }
 
-export async function signUpWithEmail({ fullName, email, password, role }) {
+export const signInWithEmail = signInWithIdentifier;
+
+export async function signUpWithEmail({ fullName, username, email, password, role }) {
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error('Supabase configuration is missing. Check Server & Database Settings.');
   }
   const safeRole = ROLE_META[role] ? role : 'athlete';
+  const cleanUsername = String(username || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]/g, '');
+
   const { data, error } = await supabase.auth.signUp({
-    email,
+    email: email.trim().toLowerCase(),
     password,
     options: {
       data: {
         full_name: fullName.trim(),
+        username: cleanUsername || undefined,
         role: safeRole,
       },
     },
@@ -67,25 +126,46 @@ export async function getActiveAuthContext() {
     if (!error && data?.session?.user) {
       const sbUser = data.session.user;
       let profile = null;
-      const { data: profData } = await supabase
+      const { data: profData, error: profErr } = await supabase
         .from('profiles')
-        .select('id, email, full_name, role, avatar_url')
+        .select('id, username, email, full_name, role, is_active, avatar_url')
         .eq('id', sbUser.id)
         .maybeSingle();
-      if (profData) profile = profData;
+
+      if (!profErr && profData) {
+        profile = profData;
+      } else {
+        const { data: fallbackProf } = await supabase
+          .from('profiles')
+          .select('id, email, full_name, role, avatar_url')
+          .eq('id', sbUser.id)
+          .maybeSingle();
+        if (fallbackProf) profile = fallbackProf;
+      }
+
+      if (profile && profile.is_active === false) {
+        await supabase.auth.signOut();
+        return { isAuthenticated: false, accessToken: null, user: null };
+      }
 
       const rawRole = profile?.role || sbUser.user_metadata?.role || 'athlete';
       const role = ROLE_META[rawRole] ? rawRole : 'athlete';
       const fullName = profile?.full_name || sbUser.user_metadata?.full_name || sbUser.email;
+      const username =
+        profile?.username ||
+        sbUser.user_metadata?.username ||
+        (sbUser.email ? sbUser.email.split('@')[0] : 'user');
       return {
         isAuthenticated: true,
         accessToken: data.session.access_token,
         user: {
           id: sbUser.id,
+          username,
           email: profile?.email || sbUser.email,
           role,
           full_name: fullName,
           avatar_url: profile?.avatar_url || null,
+          is_active: profile?.is_active !== false,
         },
       };
     }

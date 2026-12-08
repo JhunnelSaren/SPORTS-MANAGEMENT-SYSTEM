@@ -5,7 +5,7 @@
 import { getAppConfig } from './config.js';
 import { getSupabaseClient } from './auth.js';
 
-async function fastApiRequest(path, { method = 'GET', body = null, token = null } = {}) {
+export async function fastApiRequest(path, { method = 'GET', body = null, token = null } = {}) {
   const { API_BASE_URL } = getAppConfig();
   const headers = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -41,6 +41,25 @@ async function fastApiRequest(path, { method = 'GET', body = null, token = null 
   return data;
 }
 
+export async function fetchPublicLoginSettings() {
+  try {
+    const data = await fastApiRequest('/api/settings/login');
+    if (data) return data;
+  } catch {
+    // Fallback to direct public Supabase table read if backend is starting up
+    try {
+      const sb = getSupabaseClient();
+      if (sb) {
+        const { data } = await sb.from('site_settings').select('*').eq('id', 'login_page').maybeSingle();
+        if (data) return data;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
 export function createApiClient(authContext) {
   const token = authContext?.accessToken || null;
 
@@ -49,7 +68,33 @@ export function createApiClient(authContext) {
       return fastApiRequest('/api/health');
     },
 
-    // Events / Tournaments + Included Sports
+    // Editable Login Portal Settings
+    getLoginSettings() {
+      return fastApiRequest('/api/settings/login', { token });
+    },
+    updateLoginSettings(payload) {
+      return fastApiRequest('/api/settings/login', { method: 'PUT', body: payload, token });
+    },
+    resetLoginSettings() {
+      return fastApiRequest('/api/settings/login/reset', { method: 'POST', token });
+    },
+
+    // Admin User Management
+    getUsers(role = '') {
+      const qs = role ? `?role=${encodeURIComponent(role)}` : '';
+      return fastApiRequest(`/api/users${qs}`, { token });
+    },
+    createUser(payload) {
+      return fastApiRequest('/api/users', { method: 'POST', body: payload, token });
+    },
+    updateUser(id, payload) {
+      return fastApiRequest(`/api/users/${id}`, { method: 'PATCH', body: payload, token });
+    },
+    deleteUser(id) {
+      return fastApiRequest(`/api/users/${id}`, { method: 'DELETE', token });
+    },
+
+    // Events / Tournaments + Included Sports + Event Teams
     getTournaments() {
       return fastApiRequest('/api/tournaments', { token });
     },
@@ -73,6 +118,9 @@ export function createApiClient(authContext) {
     updateSport(id, payload) {
       return fastApiRequest(`/api/sports/${id}`, { method: 'PATCH', body: payload, token });
     },
+    deleteSport(id) {
+      return fastApiRequest(`/api/sports/${id}`, { method: 'DELETE', token });
+    },
 
     // Team Registrations
     getRegistrations() {
@@ -88,7 +136,7 @@ export function createApiClient(authContext) {
       return fastApiRequest(`/api/registrations/${id}`, { method: 'DELETE', token });
     },
 
-    // Athletes & Medical Clearance
+    // Athletes / Players
     getAthletes() {
       return fastApiRequest('/api/athletes', { token });
     },
@@ -138,6 +186,9 @@ export function createApiClient(authContext) {
     updateVenue(id, payload) {
       return fastApiRequest(`/api/venues/${id}`, { method: 'PATCH', body: payload, token });
     },
+    deleteVenue(id) {
+      return fastApiRequest(`/api/venues/${id}`, { method: 'DELETE', token });
+    },
 
     // Scheduling & Generators
     getMatches() {
@@ -163,6 +214,10 @@ export function createApiClient(authContext) {
     },
     generateElimination(payload) {
       return fastApiRequest('/api/matches/generate/single-elimination', { method: 'POST', body: payload, token });
+    },
+    clearSportBracket(tournamentId, sportId, matchFormat = 'single_elimination') {
+      const qs = `?match_format=${encodeURIComponent(matchFormat)}`;
+      return fastApiRequest(`/api/matches/bracket/${tournamentId}/${sportId}${qs}`, { method: 'DELETE', token });
     },
     generateHeats(payload) {
       return fastApiRequest('/api/matches/generate/heats', { method: 'POST', body: payload, token });
@@ -204,12 +259,15 @@ export function createApiClient(authContext) {
       return fastApiRequest(`/api/statistics/game/${gameId}`, { method: 'PUT', body: { entries }, token });
     },
 
-    // Equipment, Announcements & Audit Logs
+    // Equipment, Schedule Announcements & Admin Audit Logs
     getEquipment() {
       return fastApiRequest('/api/equipment', { token });
     },
     createEquipment(payload) {
       return fastApiRequest('/api/equipment', { method: 'POST', body: payload, token });
+    },
+    deleteEquipment(id) {
+      return fastApiRequest(`/api/equipment/${id}`, { method: 'DELETE', token });
     },
     checkoutEquipment(id, payload) {
       return fastApiRequest(`/api/equipment/${id}/checkout`, { method: 'POST', body: payload, token });
@@ -226,11 +284,19 @@ export function createApiClient(authContext) {
     createAnnouncement(payload) {
       return fastApiRequest('/api/announcements', { method: 'POST', body: payload, token });
     },
+    updateAnnouncement(id, payload) {
+      return fastApiRequest(`/api/announcements/${id}`, { method: 'PATCH', body: payload, token });
+    },
     deleteAnnouncement(id) {
       return fastApiRequest(`/api/announcements/${id}`, { method: 'DELETE', token });
     },
-    getAuditLogs() {
-      return fastApiRequest('/api/audit-logs', { token });
+    getAuditLogs(params = {}) {
+      const qs = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v) qs.set(k, v);
+      });
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return fastApiRequest(`/api/audit-logs${suffix}`, { token });
     },
     getSortedScheduleQueue(sportId = '') {
       const qs = sportId ? `?sport_id=${encodeURIComponent(sportId)}` : '';

@@ -169,8 +169,9 @@ def _commit_single_match(
             )
 
     team_ids = [str(t) for t in (body.team_a_id, body.team_b_id) if t]
-    for tid in team_ids:
-        ensure_team_roster_ready(db, tid, sport)
+    if not body.skip_roster_check:
+        for tid in team_ids:
+            ensure_team_roster_ready(db, tid, sport)
 
     p_teams = [str(p.team_id) for p in body.participants if p.team_id]
     p_athletes = [str(p.athlete_id) for p in body.participants if p.athlete_id]
@@ -336,12 +337,24 @@ def delete_match(
 @router.post("/api/matches/generate/round-robin", status_code=status.HTTP_201_CREATED)
 def generate_round_robin_endpoint(
     body: RoundRobinGenerateRequest,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     sport = fetch_one(db, "sports", str(body.sport_id), "Sport")
-    for tid in body.team_ids:
-        ensure_team_roster_ready(db, str(tid), sport)
+    if not body.skip_roster_check:
+        for tid in body.team_ids:
+            ensure_team_roster_ready(db, str(tid), sport)
+
+    if body.clear_existing:
+        (
+            db.table("matches")
+            .delete()
+            .eq("tournament_id", str(body.tournament_id))
+            .eq("sport_id", str(body.sport_id))
+            .eq("division", body.division)
+            .eq("match_format", "round_robin")
+            .execute()
+        )
 
     existing = db.table("matches").select("*").execute().data or []
     generated = generate_round_robin_matches(
@@ -357,18 +370,38 @@ def generate_round_robin_endpoint(
         existing_matches=existing,
     )
     inserted = db.table("matches").insert(generated).execute().data or []
+    log_activity(
+        db,
+        user,
+        "ROUND_ROBIN_GENERATED",
+        "match",
+        str(body.sport_id),
+        f"Generated {len(inserted)} round-robin match(es) for {sport['name']} ({body.division})",
+    )
     return {"created_count": len(inserted), "matches": inserted}
 
 
 @router.post("/api/matches/generate/single-elimination", status_code=status.HTTP_201_CREATED)
 def generate_single_elimination_endpoint(
     body: EliminationGenerateRequest,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     sport = fetch_one(db, "sports", str(body.sport_id), "Sport")
-    for tid in body.team_ids:
-        ensure_team_roster_ready(db, str(tid), sport)
+    if not body.skip_roster_check:
+        for tid in body.team_ids:
+            ensure_team_roster_ready(db, str(tid), sport)
+
+    if body.clear_existing:
+        (
+            db.table("matches")
+            .delete()
+            .eq("tournament_id", str(body.tournament_id))
+            .eq("sport_id", str(body.sport_id))
+            .eq("division", body.division)
+            .eq("match_format", "single_elimination")
+            .execute()
+        )
 
     existing = db.table("matches").select("*").execute().data or []
     generated = generate_single_elimination_matches(
@@ -386,17 +419,65 @@ def generate_single_elimination_endpoint(
     ordered_for_fk = sorted(generated, key=lambda r: -int(r["round_number"]))
     inserted = db.table("matches").insert(ordered_for_fk).execute().data or []
     inserted.sort(key=lambda r: (int(r["round_number"]), int(r["match_number"])))
+    log_activity(
+        db,
+        user,
+        "BRACKET_GENERATED",
+        "match",
+        str(body.sport_id),
+        f"Generated {len(inserted)}-slot knockout bracket for {sport['name']} ({body.division}) with {len(body.team_ids)} team(s)",
+    )
     return {"created_count": len(inserted), "matches": inserted}
+
+
+@router.delete("/api/matches/bracket/{tournament_id}/{sport_id}", status_code=status.HTTP_200_OK)
+def clear_sport_bracket(
+    tournament_id: UUID,
+    sport_id: UUID,
+    match_format: str = Query("single_elimination"),
+    user: AuthUser = Depends(require_roles("admin")),
+    db: Any = Depends(get_db),
+) -> dict[str, Any]:
+    sport = fetch_one(db, "sports", str(sport_id), "Sport")
+    to_del = (
+        db.table("matches")
+        .select("id")
+        .eq("tournament_id", str(tournament_id))
+        .eq("sport_id", str(sport_id))
+        .eq("match_format", match_format)
+        .execute()
+        .data
+        or []
+    )
+    if to_del:
+        (
+            db.table("matches")
+            .delete()
+            .eq("tournament_id", str(tournament_id))
+            .eq("sport_id", str(sport_id))
+            .eq("match_format", match_format)
+            .execute()
+        )
+    log_activity(
+        db,
+        user,
+        "BRACKET_CLEARED",
+        "match",
+        str(sport_id),
+        f"Cleared {len(to_del)} {match_format} match(es) for {sport['name']}",
+    )
+    return {"deleted_count": len(to_del)}
 
 
 @router.post("/api/matches/generate/heats", status_code=status.HTTP_201_CREATED)
 def generate_heats_endpoint(
     body: HeatGenerateRequest,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    fetch_one(db, "sports", str(body.sport_id), "Sport")
-    fetch_one(db, "venues", str(body.venue_id), "Venue")
+    sport = fetch_one(db, "sports", str(body.sport_id), "Sport")
+    if body.venue_id:
+        fetch_one(db, "venues", str(body.venue_id), "Venue")
 
     existing = db.table("matches").select("*").execute().data or []
     mp_map = get_match_participants_map(db, [str(m["id"]) for m in existing])
@@ -404,7 +485,7 @@ def generate_heats_endpoint(
         tournament_id=str(body.tournament_id),
         sport_id=str(body.sport_id),
         division=body.division,
-        venue_id=str(body.venue_id),
+        venue_id=str(body.venue_id) if body.venue_id else None,
         start_time=body.start_time,
         heat_duration_minutes=body.heat_duration_minutes,
         buffer_minutes=body.buffer_minutes,
@@ -416,6 +497,14 @@ def generate_heats_endpoint(
     )
     inserted_matches = db.table("matches").insert(matches_out).execute().data or []
     inserted_parts = db.table("match_participants").insert(participants_out).execute().data or []
+    log_activity(
+        db,
+        user,
+        "HEATS_GENERATED",
+        "match",
+        str(body.sport_id),
+        f"Generated {len(inserted_matches)} heat(s) for {sport['name']} ({body.division})",
+    )
     return {
         "created_heats": len(inserted_matches),
         "matches": inserted_matches,

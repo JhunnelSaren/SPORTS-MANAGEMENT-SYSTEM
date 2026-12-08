@@ -16,18 +16,17 @@
               <polygon points="4,28 24,6 22,22" fill="#34d3bd"/>
               <polygon points="10,30 22,22 32,30" fill="#ffffff"/>
             </svg>
-            <span>SportPulse</span>
+            <span id="login-brand-name">SportPulse</span>
           </div>
-          <h1 style="margin-block-start:1.25rem;">Create Your Account</h1>
-          <p style="opacity:0.88;">
-            Register with your school email and select your role to manage tournaments, record official match results,
-            or track live schedules and player statistics.
+          <h1 id="reg-hero-title" style="margin-block-start:1.25rem;">Create Your Account</h1>
+          <p id="reg-hero-desc" style="opacity:0.88;">
+            Register with a username and email to join as an Athlete, Scorekeeper, or Organizer.
           </p>
 
           <div class="auth-feature-list" style="margin-block-start:1.5rem;">
             <article class="auth-feature-card">
               <h2>Organizer (Admin)</h2>
-              <p>Create events, pick included sports, manage teams/players, schedule games, venues, gear, and logs.</p>
+              <p>Create events, pick included sports &amp; teams, manage users, login copy, schedules, brackets, gear &amp; audit logs.</p>
             </article>
             <article class="auth-feature-card">
               <h2>Scorekeeper</h2>
@@ -35,12 +34,12 @@
             </article>
             <article class="auth-feature-card">
               <h2>Athlete / Viewer</h2>
-              <p>View created events, upcoming schedules, elimination brackets, standings, and individual player stats.</p>
+              <p>View events, role-targeted schedule announcements, elimination brackets, standings, and player stats.</p>
             </article>
           </div>
         </div>
 
-        <p class="small" style="opacity:0.78; margin:0;">
+        <p id="login-hero-footer" class="small" style="opacity:0.78; margin:0;">
           Already have an account? Sign in on the login page.
         </p>
       </aside>
@@ -60,15 +59,22 @@
         <div id="auth-feedback" class="status-banner" role="status" aria-live="polite" hidden></div>
 
         <form id="register-form" novalidate>
-          <div class="field">
-            <label for="reg-name">Full Name</label>
-            <input type="text" id="reg-name" name="full_name" autocomplete="name" placeholder="Juan Dela Cruz" minlength="2" data-error="reg-name-err" required>
-            <div id="reg-name-err" class="error-msg">Enter at least 2 characters.</div>
+          <div class="form-grid-2">
+            <div class="field">
+              <label for="reg-name">Full Name</label>
+              <input type="text" id="reg-name" name="full_name" autocomplete="name" placeholder="Juan Dela Cruz" minlength="2" data-error="reg-name-err" required>
+              <div id="reg-name-err" class="error-msg">Enter at least 2 characters.</div>
+            </div>
+            <div class="field">
+              <label for="reg-username">Username</label>
+              <input type="text" id="reg-username" name="username" autocomplete="username" placeholder="e.g. juan23" pattern="[a-zA-Z0-9_.\-]{2,32}" spellcheck="false" autocapitalize="none" data-error="reg-user-err" required>
+              <div id="reg-user-err" class="error-msg">2–32 letters, numbers, . _ or -.</div>
+            </div>
           </div>
 
           <div class="field">
             <label for="reg-email">Email Address</label>
-            <input type="email" id="reg-email" name="email" autocomplete="username" placeholder="you@school.edu" spellcheck="false" data-error="reg-email-err" required>
+            <input type="email" id="reg-email" name="email" autocomplete="email" placeholder="you@school.edu" spellcheck="false" data-error="reg-email-err" required>
             <div id="reg-email-err" class="error-msg">Enter a valid email address.</div>
           </div>
 
@@ -94,7 +100,7 @@
               </label>
               <label class="role-radio-option">
                 <input type="radio" name="role" value="admin">
-                <span><strong>Organizer (Admin)</strong> <span class="hint">· Full event &amp; roster control</span></span>
+                <span><strong>Organizer (Admin)</strong> <span class="hint">· Full event, user &amp; portal control</span></span>
               </label>
             </div>
           </fieldset>

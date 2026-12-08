@@ -37,6 +37,8 @@ class AuthUser:
     role: str
     full_name: str
     access_token: Optional[str] = None
+    username: Optional[str] = None
+    is_active: bool = True
 
 
 def slugify(name: str) -> str:
@@ -71,15 +73,31 @@ def get_optional_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired access token.")
 
     db = get_scoped_client(token)
-    prof_res = db.table("profiles").select("id,email,full_name,role").eq("id", str(sb_user.id)).limit(1).execute()
+    try:
+        prof_res = (
+            db.table("profiles")
+            .select("id,email,username,full_name,role,is_active")
+            .eq("id", str(sb_user.id))
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        prof_res = db.table("profiles").select("id,email,full_name,role").eq("id", str(sb_user.id)).limit(1).execute()
     if prof_res.data:
         prof = prof_res.data[0]
+        if prof.get("is_active") is False:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This account has been deactivated by an administrator.",
+            )
         return AuthUser(
             id=str(prof["id"]),
             email=prof.get("email") or getattr(sb_user, "email", "") or "",
             role=prof.get("role", "athlete"),
             full_name=prof.get("full_name", "User"),
             access_token=token,
+            username=prof.get("username"),
+            is_active=bool(prof.get("is_active", True)),
         )
 
     meta = getattr(sb_user, "user_metadata", None) or {}
@@ -89,6 +107,7 @@ def get_optional_user(
         role=meta.get("role", "athlete"),
         full_name=meta.get("full_name", "User"),
         access_token=token,
+        username=meta.get("username"),
     )
 
 

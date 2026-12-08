@@ -1,8 +1,8 @@
 /**
- * Login Module Controller (client/login.html) — Real Auth Only
+ * Login Module Controller (client/login.html) — Real Auth with Username or Email
  */
 
-import { signInWithEmail } from '../auth.js';
+import { signInWithIdentifier } from '../auth.js';
 import { initAuthPageChrome, showAuthFeedback } from './auth-shared.js';
 
 const ready = await initAuthPageChrome();
@@ -19,10 +19,10 @@ if (ready) {
     btn.disabled = true;
     btn.textContent = 'Signing in...';
     try {
-      await signInWithEmail(form.email.value.trim(), form.password.value);
+      await signInWithIdentifier(form.identifier.value.trim(), form.password.value);
       window.location.href = './dashboard.html';
     } catch (err) {
-      showAuthFeedback(err.message || 'Sign in failed. Verify your email and password.', 'error');
+      showAuthFeedback(err.message || 'Sign in failed. Verify your username/email and password.', 'error');
     } finally {
       btn.disabled = false;
       btn.textContent = 'Sign In';

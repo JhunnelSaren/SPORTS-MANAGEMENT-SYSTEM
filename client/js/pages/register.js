@@ -1,5 +1,5 @@
 /**
- * Registration Module Controller (client/register.html) — 3 Roles Only
+ * Registration Module Controller (client/register.html) — Username + 3 Roles Only
  */
 
 import { signUpWithEmail } from '../auth.js';
@@ -21,6 +21,7 @@ if (ready) {
     try {
       const res = await signUpWithEmail({
         fullName: form.full_name.value,
+        username: form.username.value,
         email: form.email.value.trim(),
         password: form.password.value,
         role: form.role.value,
@@ -29,7 +30,7 @@ if (ready) {
         window.location.href = './dashboard.html';
       } else {
         showAuthFeedback(
-          'Account registered! Check your email inbox to confirm your email address, then sign in on the Sign In page.',
+          'Account registered! Confirm your email (or ask an Admin to create/confirm accounts directly in User Management), then sign in with your username.',
           'success'
         );
         form.reset();

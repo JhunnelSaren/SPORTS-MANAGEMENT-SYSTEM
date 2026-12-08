@@ -62,6 +62,11 @@ export function statusBadgeHtml(status) {
     urgent: 'badge-danger',
     important: 'badge-warning',
     normal: 'badge-neutral',
+    schedule: 'badge-cerulean',
+    alert: 'badge-danger',
+    general: 'badge-navy',
+    disabled: 'badge-danger',
+    deactivated: 'badge-danger',
   };
   return `<span class="badge ${map[s] || 'badge-neutral'}">${esc(status)}</span>`;
 }
@@ -215,10 +220,11 @@ export function renderMatchCompactRow(m) {
   const scoreText = formatScoreSummary(m, sport);
   const initials = (teamA?.short_code || sport?.sport_code || 'GM').slice(0, 3).toUpperCase();
 
+  const badgeBg = teamA?.color_hex || 'var(--navy)';
   return `
     <div class="feed-pill-row">
       <div class="feed-pill-left">
-        <span class="avatar-circle" style="background:var(--surface-alt); color:var(--navy); border:1px solid var(--border);">${esc(initials)}</span>
+        <span class="avatar-circle" style="background:${esc(badgeBg)}; color:#ffffff;">${esc(initials)}</span>
         <div style="min-inline-size:0;">
           <div style="font-weight:700; font-size:0.86rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${label}</div>
           <div class="hint">${esc(sport?.name || '')} · ${esc(venue?.name || 'TBD')} · ${fmtDateTime(m.scheduled_start)}</div>

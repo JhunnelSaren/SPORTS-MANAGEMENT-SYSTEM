@@ -10,13 +10,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 
 if __package__ and "." in __package__:
-    from ..dependencies import AuthUser, get_current_user, get_db, safe_select_rows
+    from ..dependencies import AuthUser, get_db, require_roles, safe_select_rows
     from ..services.domain import SportsManagementService, TournamentBracketTree
 else:
     _SERVER_DIR = str(Path(__file__).resolve().parent.parent)
     if _SERVER_DIR not in sys.path:
         sys.path.insert(0, _SERVER_DIR)
-    from dependencies import AuthUser, get_current_user, get_db, safe_select_rows
+    from dependencies import AuthUser, get_db, require_roles, safe_select_rows
     from services.domain import SportsManagementService, TournamentBracketTree
 
 router = APIRouter(tags=["audit"])
@@ -26,8 +26,10 @@ router = APIRouter(tags=["audit"])
 def list_audit_logs(
     entity_type: Optional[str] = Query(None),
     action: Optional[str] = Query(None),
-    limit: int = Query(100, ge=1, le=500),
-    _user: AuthUser = Depends(get_current_user),
+    actor_role: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    limit: int = Query(200, ge=1, le=500),
+    _user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> list[dict[str, Any]]:
     rows, available = safe_select_rows(
@@ -37,12 +39,19 @@ def list_audit_logs(
     )
     if not available:
         return []
+    q_txt = (search or "").strip().lower()
     results: list[dict[str, Any]] = []
     for row in rows:
         if entity_type and str(row.get("entity_type") or "") != entity_type:
             continue
         if action and str(row.get("action") or "") != action:
             continue
+        if actor_role and str(row.get("actor_role") or "") != actor_role:
+            continue
+        if q_txt:
+            hay = f"{row.get('action','')} {row.get('actor_name','')} {row.get('summary','')} {row.get('reason','')}".lower()
+            if q_txt not in hay:
+                continue
         results.append(row)
     return results
 
@@ -76,7 +85,7 @@ def get_sorted_schedule_queue(
 
 @router.get("/api/schema-status")
 def check_proposal_schema_status(db: Any = Depends(get_db)) -> dict[str, Any]:
-    tables = ["event_sports", "tournament_registrations", "attendance", "player_statistics", "activity_logs"]
+    tables = ["event_sports", "tournament_registrations", "attendance", "player_statistics", "activity_logs", "site_settings"]
     status_map: dict[str, bool] = {}
     for table in tables:
         _, available = safe_select_rows(db, table, lambda q: q.select("id").limit(1))

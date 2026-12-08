@@ -67,6 +67,9 @@ class _CompatSupabaseClient:
     def table(self, table_name: str) -> Any:
         return self.postgrest.from_(table_name)
 
+    def rpc(self, fn_name: str, params: Optional[dict[str, Any]] = None) -> Any:
+        return self.postgrest.rpc(fn_name, params or {})
+
 
 def _build_client(url: str, key: str) -> Any:
     try:

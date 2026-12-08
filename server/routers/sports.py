@@ -1,7 +1,8 @@
-"""Sports Catalog and Tournaments router."""
+"""Sports Catalog and Tournaments router with event-level participating team auto-enrollment."""
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -38,6 +39,135 @@ else:
     from models import SportCreate, SportUpdate, TournamentCreate, TournamentUpdate
 
 router = APIRouter(tags=["sports"])
+
+_DEFAULT_TEAM_PALETTE = [
+    "#113b67",
+    "#d97706",
+    "#18181b",
+    "#dc2626",
+    "#475569",
+    "#0d9488",
+    "#2563eb",
+    "#7c3aed",
+]
+
+
+def _make_short_code(name: str, explicit: Optional[str] = None) -> str:
+    if explicit and explicit.strip():
+        return re.sub(r"[^A-Za-z0-9]", "", explicit.strip())[:8].upper() or "TM"
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", name.strip()) if w]
+    if len(words) >= 2:
+        code = "".join(w[0] for w in words[:4]).upper()
+        if len(code) >= 2:
+            return code
+    return (re.sub(r"[^A-Za-z0-9]", "", name)[:4] or "TM").upper()
+
+
+def _normalize_event_teams(raw_teams: list[Any]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    cleaned: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw_teams or []):
+        data = item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item)
+        name = str(data.get("name") or "").strip()
+        if len(name) < 2:
+            continue
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        color = str(data.get("color_hex") or "").strip() or _DEFAULT_TEAM_PALETTE[idx % len(_DEFAULT_TEAM_PALETTE)]
+        if not re.match(r"^#[0-9a-fA-F]{3,8}$", color):
+            color = _DEFAULT_TEAM_PALETTE[idx % len(_DEFAULT_TEAM_PALETTE)]
+        cleaned.append(
+            {
+                "name": name,
+                "short_code": _make_short_code(name, data.get("short_code")),
+                "color_hex": color,
+                "manager_name": str(data.get("manager_name") or "").strip() or None,
+                "division": str(data.get("division") or "").strip() or None,
+            }
+        )
+    return cleaned
+
+
+def _sync_event_teams(
+    db: Any,
+    tournament_id: str,
+    sport_ids: list[str],
+    event_teams: list[dict[str, Any]],
+) -> int:
+    """Ensure every event-level team is enrolled into each included sport without clobbering existing squads."""
+    if not sport_ids or not event_teams:
+        return 0
+
+    sports_rows = db.table("sports").select("id,name,divisions").in_("id", sport_ids).execute().data or []
+    sports_by_id = {str(s["id"]): s for s in sports_rows}
+
+    existing_teams = (
+        db.table("teams")
+        .select("id,sport_id,division,name,status")
+        .eq("tournament_id", tournament_id)
+        .execute()
+        .data
+        or []
+    )
+    existing_keys = {
+        (str(t["sport_id"]), str(t.get("name") or "").strip().lower())
+        for t in existing_teams
+        if t.get("status") != "withdrawn"
+    }
+
+    existing_regs, regs_available = safe_select_rows(
+        db,
+        "tournament_registrations",
+        lambda q: q.select("team_id").eq("tournament_id", tournament_id),
+    )
+    registered_team_ids = {str(r["team_id"]) for r in existing_regs}
+
+    created_count = 0
+    for sid in sport_ids:
+        sp = sports_by_id.get(str(sid))
+        if not sp:
+            continue
+        divs = sp.get("divisions") or []
+        default_div = str(divs[0]) if isinstance(divs, list) and divs else "Open"
+        for tm in event_teams:
+            key = (str(sid), tm["name"].lower())
+            if key in existing_keys:
+                continue
+            payload = {
+                "tournament_id": tournament_id,
+                "sport_id": str(sid),
+                "name": tm["name"],
+                "short_code": tm["short_code"],
+                "division": tm.get("division") or default_div,
+                "color_hex": tm.get("color_hex") or "#113b67",
+                "manager_name": tm.get("manager_name"),
+                "status": "active",
+            }
+            inserted = execute_with_optional_columns(
+                lambda p: db.table("teams").insert(p).execute(),
+                payload,
+                {"manager_name", "color_hex"},
+            ).data
+            if inserted:
+                created_count += 1
+                existing_keys.add(key)
+                tid = str(inserted[0]["id"])
+                if regs_available and tid not in registered_team_ids:
+                    try:
+                        db.table("tournament_registrations").insert(
+                            {
+                                "tournament_id": tournament_id,
+                                "team_id": tid,
+                                "status": "APPROVED",
+                                "notes": "Auto-enrolled during event setup",
+                            }
+                        ).execute()
+                        registered_team_ids.add(tid)
+                    except Exception:
+                        pass
+    return created_count
 
 
 @router.get("/api/sports")
@@ -81,7 +211,7 @@ def create_sport(
         "scoring_type": body.scoring_type.value,
         "min_players": body.min_players,
         "max_players": body.max_players,
-        "divisions": body.divisions,
+        "divisions": body.divisions or ["Open"],
         "rules_config": body.rules_config,
         "event_tier": body.event_tier,
         "point_scale": body.point_scale or default_scales.get(body.event_tier, default_scales["minor"]),
@@ -92,7 +222,7 @@ def create_sport(
     res = execute_with_optional_columns(
         lambda p: db.table("sports").insert(p).execute(),
         payload,
-        {"sport_code", "description"},
+        {"sport_code", "description", "event_tier", "point_scale"},
     )
     created = res.data[0]
     log_activity(db, user, "SPORT_CREATED", "sport", str(created["id"]), f"Added sport {created['name']}")
@@ -117,15 +247,26 @@ def update_sport(
     res = execute_with_optional_columns(
         lambda p: db.table("sports").update(p).eq("id", str(sport_id)).execute(),
         updates,
-        {"sport_code", "description"},
+        {"sport_code", "description", "event_tier", "point_scale"},
     )
     updated = res.data[0] if res.data else current
     log_activity(db, user, "SPORT_UPDATED", "sport", str(sport_id), f"Updated sport {updated['name']}")
     return updated
 
 
+@router.delete("/api/sports/{sport_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_sport(
+    sport_id: UUID,
+    user: AuthUser = Depends(require_roles("admin")),
+    db: Any = Depends(get_db),
+) -> None:
+    current = fetch_one(db, "sports", str(sport_id), "Sport")
+    db.table("sports").delete().eq("id", str(sport_id)).execute()
+    log_activity(db, user, "SPORT_DELETED", "sport", str(sport_id), f"Deleted sport {current['name']}")
+
+
 def _enrich_tournaments(db: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    sports_rows = db.table("sports").select("id,name,sport_code,category,scoring_type").execute().data or []
+    sports_rows = db.table("sports").select("id,name,sport_code,category,scoring_type,divisions").execute().data or []
     sports_by_id = {str(s["id"]): s for s in sports_rows}
     es_rows, _ = safe_select_rows(db, "event_sports", lambda q: q.select("event_id,sport_id"))
     es_map: dict[str, list[str]] = {}
@@ -143,6 +284,7 @@ def _enrich_tournaments(db: Any, rows: list[dict[str, Any]]) -> list[dict[str, A
             raw_ids.append(str(item["sport_id"]))
         item["included_sport_ids"] = [str(s) for s in raw_ids]
         item["included_sports"] = [sports_by_id[s] for s in item["included_sport_ids"] if s in sports_by_id]
+        item["event_teams"] = item.get("event_teams") if isinstance(item.get("event_teams"), list) else []
         enriched.append(item)
     return enriched
 
@@ -169,33 +311,39 @@ def create_tournament(
     user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    sport_ids = [str(s) for s in body.included_sport_ids]
+    sport_ids = list(dict.fromkeys(str(s) for s in body.included_sport_ids))
     if body.sport_id and str(body.sport_id) not in sport_ids:
         sport_ids.insert(0, str(body.sport_id))
     for sid in sport_ids:
         fetch_one(db, "sports", sid, "Sport")
 
+    event_teams = _normalize_event_teams(body.event_teams)
+
     payload = body.model_dump(mode="json")
     payload["included_sport_ids"] = sport_ids
+    payload["event_teams"] = event_teams
     if sport_ids and not payload.get("sport_id"):
         payload["sport_id"] = sport_ids[0]
 
     res = execute_with_optional_columns(
         lambda p: db.table("tournaments").insert(p).execute(),
         payload,
-        {"sport_id", "category_name", "format", "included_sport_ids"},
+        {"sport_id", "category_name", "format", "included_sport_ids", "event_teams"},
     )
     created = res.data[0]
     _sync_event_sports(db, str(created["id"]), sport_ids)
+    enrolled_teams = _sync_event_teams(db, str(created["id"]), sport_ids, event_teams)
     log_activity(
         db,
         user,
         "EVENT_CREATED",
         "tournament",
         str(created["id"]),
-        f"Created event {created['name']} with {len(sport_ids)} included sport(s)",
+        f"Created event {created['name']} with {len(sport_ids)} sport(s) and {len(event_teams)} participating team(s) ({enrolled_teams} sport entries)",
     )
-    return _enrich_tournaments(db, [created])[0]
+    result = _enrich_tournaments(db, [created])[0]
+    result["enrolled_team_entries"] = enrolled_teams
+    return result
 
 
 @router.patch("/api/tournaments/{tournament_id}")
@@ -214,7 +362,7 @@ def update_tournament(
 
     sport_ids: Optional[list[str]] = None
     if "included_sport_ids" in updates and updates["included_sport_ids"] is not None:
-        sport_ids = [str(s) for s in updates["included_sport_ids"]]
+        sport_ids = list(dict.fromkeys(str(s) for s in updates["included_sport_ids"]))
         for sid in sport_ids:
             fetch_one(db, "sports", sid, "Sport")
         updates["included_sport_ids"] = sport_ids
@@ -223,11 +371,16 @@ def update_tournament(
     elif updates.get("sport_id"):
         fetch_one(db, "sports", str(updates["sport_id"]), "Sport")
 
+    event_teams_clean: Optional[list[dict[str, Any]]] = None
+    if "event_teams" in updates and updates["event_teams"] is not None:
+        event_teams_clean = _normalize_event_teams(body.event_teams or [])
+        updates["event_teams"] = event_teams_clean
+
     if updates:
         res = execute_with_optional_columns(
             lambda p: db.table("tournaments").update(p).eq("id", str(tournament_id)).execute(),
             updates,
-            {"sport_id", "category_name", "format", "included_sport_ids"},
+            {"sport_id", "category_name", "format", "included_sport_ids", "event_teams"},
         )
         updated = res.data[0] if res.data else current
     else:
@@ -236,8 +389,23 @@ def update_tournament(
     if sport_ids is not None:
         _sync_event_sports(db, str(tournament_id), sport_ids)
 
-    log_activity(db, user, "EVENT_UPDATED", "tournament", str(tournament_id), f"Updated event {updated['name']}")
-    return _enrich_tournaments(db, [updated])[0]
+    effective_sports = sport_ids if sport_ids is not None else [str(s) for s in (updated.get("included_sport_ids") or [])]
+    effective_teams = event_teams_clean if event_teams_clean is not None else (updated.get("event_teams") or [])
+    enrolled_added = 0
+    if (sport_ids is not None or event_teams_clean is not None) and effective_sports and effective_teams:
+        enrolled_added = _sync_event_teams(db, str(tournament_id), effective_sports, effective_teams)
+
+    log_activity(
+        db,
+        user,
+        "EVENT_UPDATED",
+        "tournament",
+        str(tournament_id),
+        f"Updated event {updated['name']}" + (f" (+{enrolled_added} team entries)" if enrolled_added else ""),
+    )
+    result = _enrich_tournaments(db, [updated])[0]
+    result["enrolled_team_entries_added"] = enrolled_added
+    return result
 
 
 @router.delete("/api/tournaments/{tournament_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -248,4 +416,4 @@ def delete_tournament(
 ) -> None:
     current = fetch_one(db, "tournaments", str(tournament_id), "Tournament")
     db.table("tournaments").delete().eq("id", str(tournament_id)).execute()
-    log_activity(db, user, "TOURNAMENT_DELETED", "tournament", str(tournament_id), f"Deleted tournament {current['name']}")
+    log_activity(db, user, "EVENT_DELETED", "tournament", str(tournament_id), f"Deleted event {current['name']}")

@@ -8,12 +8,52 @@ import {
   isSupabaseConfigured,
   saveRuntimeConfig,
 } from '../config.js';
+import { fetchPublicLoginSettings } from '../api.js';
 import {
   getActiveAuthContext,
   initColorSchemeController,
   initModalDismissFallback,
   resetSupabaseClientCache,
 } from '../auth.js';
+
+export async function applyEditableLoginCopy() {
+  const cfg = await fetchPublicLoginSettings();
+  if (!cfg) return;
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && typeof val === 'string' && val.trim() !== '') {
+      el.textContent = val;
+    }
+  };
+  setText('login-brand-name', cfg.brand_name);
+  setText('login-hero-title', cfg.hero_title);
+  setText('login-hero-desc', cfg.hero_description);
+  setText('login-f1-title', cfg.feature_1_title);
+  setText('login-f1-body', cfg.feature_1_body);
+  setText('login-f2-title', cfg.feature_2_title);
+  setText('login-f2-body', cfg.feature_2_body);
+  setText('login-f3-title', cfg.feature_3_title);
+  setText('login-f3-body', cfg.feature_3_body);
+  setText('login-hero-footer', cfg.hero_footer);
+  setText('login-form-title', cfg.form_title);
+  setText('login-form-subtitle', cfg.form_subtitle);
+  setText('reg-hero-title', cfg.register_title);
+  setText('reg-hero-desc', cfg.register_description);
+
+  // Hide individual feature cards cleanly if admin clears both title and body
+  [1, 2, 3].forEach((n) => {
+    const card = document.getElementById(`login-f${n}-card`);
+    if (card) {
+      const hasContent = Boolean((cfg[`feature_${n}_title`] || '').trim() || (cfg[`feature_${n}_body`] || '').trim());
+      card.hidden = !hasContent;
+    }
+  });
+
+  if (cfg.brand_name) {
+    const pagePrefix = document.title.split('|')[0]?.trim() || 'Sign In';
+    document.title = `${pagePrefix} | ${cfg.brand_name}`;
+  }
+}
 
 export function showAuthFeedback(message, type = 'info') {
   const feedbackEl = document.getElementById('auth-feedback');
@@ -57,6 +97,7 @@ export async function initAuthPageChrome() {
   }
 
   refreshAuthConnectionStatus();
+  applyEditableLoginCopy();
 
   document.querySelectorAll('.toggle-password-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -102,6 +143,7 @@ export async function initAuthPageChrome() {
     resetSupabaseClientCache();
     cfgDialog?.close();
     refreshAuthConnectionStatus();
+  applyEditableLoginCopy();
     showAuthFeedback('Server and Supabase connection settings saved.', 'success');
   });
 
@@ -110,6 +152,7 @@ export async function initAuthPageChrome() {
     resetSupabaseClientCache();
     cfgDialog?.close();
     refreshAuthConnectionStatus();
+  applyEditableLoginCopy();
     showAuthFeedback('Restored default connection settings.', 'info');
   });
 
