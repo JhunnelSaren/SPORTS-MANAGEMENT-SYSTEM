@@ -1,7 +1,5 @@
 /**
  * Frontend runtime configuration for Supabase and the Python FastAPI backend.
- * Update SUPABASE_URL and SUPABASE_ANON_KEY with your project credentials,
- * or configure them at runtime from the Connection Settings dialog on index.html.
  */
 
 const DEFAULT_API_HOST =
@@ -59,44 +57,6 @@ export function isSupabaseConfigured() {
   );
 }
 
-export const PALARO_TIER_META = {
-  major: {
-    label: 'Major Event',
-    badgeClass: 'badge-danger',
-    champion: 100,
-    first: 75,
-    second: 50,
-    third: 25,
-    hint: 'Champion 100 · 1st 75 · 2nd 50 · 3rd 25',
-  },
-  minor: {
-    label: 'Minor Event',
-    badgeClass: 'badge-brand',
-    champion: 50,
-    first: 35,
-    second: 25,
-    third: 15,
-    hint: 'Champion 50 · 1st 35 · 2nd 25 · 3rd 15',
-  },
-  swimming: {
-    label: 'Swimming',
-    badgeClass: 'badge-accent',
-    champion: 30,
-    first: 20,
-    second: 10,
-    third: 5,
-    hint: 'Champion 30 · 1st 20 · 2nd 10 · 3rd 5',
-  },
-};
-
-export const PLACEMENT_LABELS = {
-  champion: 'Champion (1st)',
-  first: '1st Runner-Up (2nd)',
-  second: '2nd Runner-Up (3rd)',
-  third: '3rd Runner-Up (4th)',
-  custom: 'Custom / Combined Pts',
-};
-
 export const SPORT_CATEGORY_LABELS = {
   team_ball_net: 'Team & Ball Sports',
   individual_dual_combat: 'Racket & Combat Sports',
@@ -105,34 +65,32 @@ export const SPORT_CATEGORY_LABELS = {
 };
 
 export const SCORING_TYPE_LABELS = {
-  points: 'Total Points (e.g. Basketball, Football)',
-  sets: 'Best of Sets (e.g. Volleyball, Badminton)',
-  rounds: 'Rounds Score (e.g. Boxing, Taekwondo)',
-  time_asc: 'Race Time — Fastest Wins (e.g. Swimming, 100m)',
+  points: 'Total Points (Basketball, Football)',
+  sets: 'Best of Sets (Volleyball, Badminton)',
+  rounds: 'Rounds Score (Boxing, Taekwondo)',
+  time_asc: 'Race Time — Fastest Wins',
   distance_desc: 'Distance / Height — Farthest Wins',
   match_points: 'Win/Draw Points or Series (Chess, Esports)',
-  judged_score: 'Judges Score (Dance, Pageant, Parade)',
+  judged_score: 'Judges Score (Dance, Cheerleading)',
 };
 
 export const ROLE_META = {
   admin: {
     label: 'Organizer (Admin)',
-    badgeClass: 'badge-danger',
-    summary: 'Full access: manage events, teams, players, schedules, scores, overall points, and announcements.',
-  },
-  coach: {
-    label: 'Coach',
-    badgeClass: 'badge-brand',
-    summary: 'Add players to teams, check medical clearances, and borrow equipment.',
+    shortTitle: 'Tournament Organizer',
+    badgeClass: 'badge-navy',
+    summary: 'Full system access: create events, pick sports, manage teams, players, schedules, scores, venues, gear & logs.',
   },
   scorekeeper: {
     label: 'Scorekeeper',
-    badgeClass: 'badge-accent',
-    summary: 'Enter game scores, race times, and Palaro event placements & points.',
+    shortTitle: 'Official Scorekeeper',
+    badgeClass: 'badge-cerulean',
+    summary: 'Score matches dynamically, log audit correction reasons, take game attendance, record player stats & manage gear.',
   },
   athlete: {
     label: 'Athlete / Viewer',
-    badgeClass: 'badge-success',
-    summary: 'Check upcoming schedules, live scores, team standings, and announcements.',
+    shortTitle: 'Athlete Portal',
+    badgeClass: 'badge-mint',
+    summary: 'Explore events, match schedules, bracket trees, standings, attendance & individual player statistics.',
   },
 };

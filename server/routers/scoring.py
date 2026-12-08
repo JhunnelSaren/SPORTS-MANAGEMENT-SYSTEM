@@ -10,14 +10,14 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 
 if __package__ and "." in __package__:
-    from ..dependencies import AuthUser, fetch_one, get_db, require_roles
+    from ..dependencies import AuthUser, fetch_one, get_db, log_activity, require_roles
     from ..models import ScoreSubmissionRequest
     from ..services.scoring_engine import ScoreValidationError, evaluate_match_score
 else:
     _SERVER_DIR = str(Path(__file__).resolve().parent.parent)
     if _SERVER_DIR not in sys.path:
         sys.path.insert(0, _SERVER_DIR)
-    from dependencies import AuthUser, fetch_one, get_db, require_roles
+    from dependencies import AuthUser, fetch_one, get_db, log_activity, require_roles
     from models import ScoreSubmissionRequest
     from services.scoring_engine import ScoreValidationError, evaluate_match_score
 
@@ -33,6 +33,14 @@ def submit_match_score(
 ) -> dict[str, Any]:
     match = fetch_one(db, "matches", str(match_id), "Match")
     sport = fetch_one(db, "sports", str(match["sport_id"]), "Sport")
+
+    was_completed = match.get("status") == "completed"
+    correction_reason = (body.correction_reason or "").strip() or None
+    if was_completed and not correction_reason:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Completed match results cannot be modified without an audit correction_reason.",
+        )
 
     try:
         evaluated = evaluate_match_score(
@@ -113,6 +121,16 @@ def submit_match_score(
 
     updated_match["participants"] = (
         db.table("match_participants").select("*").eq("match_id", str(match_id)).execute().data or []
+    )
+    action_name = "SCORE_CORRECTED" if was_completed else ("SCORE_FINALIZED" if body.finalize else "SCORE_SAVED")
+    log_activity(
+        db,
+        user,
+        action=action_name,
+        entity_type="match",
+        entity_id=str(match_id),
+        summary=f"{sport['name']}: saved score summary ({evaluated.score_details.get('summary', updated_match['status'])})",
+        reason=correction_reason,
     )
     return {
         "match": updated_match,

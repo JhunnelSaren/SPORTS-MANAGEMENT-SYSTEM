@@ -1,5 +1,5 @@
 /**
- * Shared reactive application state, lookup selectors, RBAC guard, and data loader.
+ * Shared reactive application state, active Event selector & live Postgres loader.
  */
 
 import { hasAnyRole } from './auth.js';
@@ -7,33 +7,47 @@ import { hasAnyRole } from './auth.js';
 export const state = {
   auth: null,
   api: null,
-  currentView: 'dashboard',
+  activeEventId: '',
   tournaments: [],
   sports: [],
   teams: [],
   athletes: [],
   venues: [],
   matches: [],
+  registrations: [],
+  attendance: [],
+  playerStats: [],
+  statLeaderboard: [],
   equipment: [],
   equipmentLogs: [],
   announcements: [],
-  coaches: [],
-  tabulation: null,
+  auditLogs: [],
+  draftScheduleStack: [],
   filters: {
-    sportCategory: 'all',
+    eventsSub: 'events',
+    eventsSearch: '',
     sportsSearch: '',
-    tabulationTier: 'all',
-    tabulationSearch: '',
-    teamsSportId: '',
-    teamsSearch: '',
-    athletesSportId: '',
-    athletesSearch: '',
-    scheduleSportId: '',
-    scheduleStatus: '',
-    scheduleDisplay: 'list', // 'list' | 'bracket' | 'heats'
+    sportCategory: 'all',
+    regStatus: '',
+    matchesSub: 'schedule',
+    matchSportId: '',
+    matchStatus: '',
     scoringSportId: '',
+    bracketSportId: '',
+    rostersSub: 'teams',
+    teamsSearch: '',
+    teamsSportId: '',
+    athletesSearch: '',
+    athletesSportId: '',
+    rosterMode: 'attendance', // 'attendance' | 'boxscore' | 'leaders'
+    attMatchId: '',
+    statsMatchId: '',
+    statsSportId: '',
+    opsSub: 'standings',
     standingsSportId: '',
     standingsDivision: '',
+    auditSearch: '',
+    auditEntity: '',
   },
 };
 
@@ -45,6 +59,18 @@ export function setViewRenderer(fn) {
 
 export async function refreshCurrentView() {
   await viewRenderer();
+}
+
+export function getActiveEvent() {
+  return state.tournaments.find((t) => t.id === state.activeEventId) || state.tournaments[0] || null;
+}
+
+export function getEventSports(eventObj = null) {
+  const ev = eventObj || getActiveEvent();
+  if (!ev) return state.sports;
+  const ids = ev.included_sport_ids || [];
+  if (!ids.length) return state.sports;
+  return state.sports.filter((s) => ids.includes(s.id));
 }
 
 export function getSport(id) {
@@ -89,31 +115,37 @@ export async function loadAllData() {
   state.equipment = equipment || [];
   state.announcements = announcements || [];
 
-  if (!state.filters.standingsSportId && state.sports.length) {
-    state.filters.standingsSportId = state.sports[0].id;
-  }
-
   try {
-    state.tabulation = await state.api.getTabulation();
+    const savedEv = localStorage.getItem('sp_active_event_id') || '';
+    if (savedEv && state.tournaments.some((t) => t.id === savedEv)) {
+      state.activeEventId = savedEv;
+    } else if (state.tournaments.length) {
+      state.activeEventId = (state.tournaments.find((t) => t.status === 'active') || state.tournaments[0]).id;
+    } else {
+      state.activeEventId = '';
+    }
   } catch {
-    state.tabulation = null;
+    state.activeEventId = state.tournaments[0]?.id || '';
   }
 
-  try {
-    state.coaches = await state.api.getProfiles('coach');
-  } catch {
-    state.coaches = [];
+  if (!state.filters.standingsSportId) {
+    const evSports = getEventSports();
+    if (evSports.length) state.filters.standingsSportId = evSports[0].id;
   }
 
-  try {
-    state.equipmentLogs = await state.api.getEquipmentLogs();
-  } catch {
-    state.equipmentLogs = [];
-  }
+  const [regs, att, stats, lb, eqLogs, logs] = await Promise.allSettled([
+    state.api.getRegistrations(),
+    state.api.getAttendance(),
+    state.api.getStatistics(),
+    state.api.getStatisticsLeaderboard(),
+    state.api.getEquipmentLogs(),
+    state.api.getAuditLogs(),
+  ]);
 
-  const activeTournament = state.tournaments.find((t) => t.status === 'active') || state.tournaments[0];
-  const topbarEl = document.getElementById('topbar-tournament');
-  if (activeTournament && topbarEl) {
-    topbarEl.textContent = activeTournament.name;
-  }
+  state.registrations = regs.status === 'fulfilled' ? (regs.value || []) : [];
+  state.attendance = att.status === 'fulfilled' ? (att.value || []) : [];
+  state.playerStats = stats.status === 'fulfilled' ? (stats.value || []) : [];
+  state.statLeaderboard = lb.status === 'fulfilled' ? (lb.value || []) : [];
+  state.equipmentLogs = eqLogs.status === 'fulfilled' ? (eqLogs.value || []) : [];
+  state.auditLogs = logs.status === 'fulfilled' ? (logs.value || []) : [];
 }

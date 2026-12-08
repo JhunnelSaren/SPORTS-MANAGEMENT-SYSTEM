@@ -3,25 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
-  <script>
-    try {
-      var savedScheme = localStorage.getItem('color-scheme');
-      document.querySelector('meta[name="color-scheme"]').content =
-        savedScheme === 'light' || savedScheme === 'dark' ? savedScheme : 'light dark';
-    } catch (e) {}
-  </script>
-  <title>Sports Management System</title>
+  <title>SportPulse — Sports Management System</title>
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
-  <main style="min-block-size:100dvh; display:grid; place-items:center; padding:1.5rem;">
-    <section class="auth-card" style="text-align:center;">
-      <div style="font-size:2.2rem; margin-block-end:0.5rem;" aria-hidden="true">&#127942;</div>
-      <h1 style="font-size:1.5rem;">ACLC Palaro &amp; Sports System</h1>
-      <p class="muted" id="entry-status">Opening your portal...</p>
+  <main class="auth-wrapper">
+    <section class="card" style="max-inline-size:440px; inline-size:100%; text-align:center; padding:2rem;">
+      <svg style="inline-size:42px; block-size:42px; margin-inline:auto;" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+        <polygon points="4,28 24,6 22,22" fill="#24b3d8"/>
+        <polygon points="10,30 22,22 32,30" fill="#113b67"/>
+      </svg>
+      <h1 style="font-size:1.45rem; margin-block:0.5rem 0.25rem;">SportPulse</h1>
+      <p class="muted" id="entry-status">Connecting to Sports Management Portal...</p>
       <div style="display:flex; gap:0.75rem; justify-content:center; flex-wrap:wrap; margin-block-start:1rem;">
-        <a href="./login.html" class="btn btn-primary">Go to Sign In</a>
+        <a href="./login.html" class="btn btn-primary">Sign In</a>
         <a href="./register.html" class="btn btn-secondary">Create Account</a>
       </div>
     </section>

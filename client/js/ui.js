@@ -1,5 +1,5 @@
 /**
- * Shared DOM helpers, XSS escaping, modal manager, toast notifications, and match formatting.
+ * Shared DOM helpers, XSS escaping, sortable tables, native dialogs, and score formatting.
  */
 
 import { can, getSport, getTeam, getVenue } from './state.js';
@@ -20,17 +20,6 @@ export function esc(value) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-/**
- * Keep dark-themed house badges (like Blackbulls #18181b) readable on dark backgrounds.
- */
-export function houseSwatch(colorHex) {
-  const c = String(colorHex || '#2563eb').trim();
-  if (c.toLowerCase() === '#18181b') {
-    return 'light-dark(#18181b, #cbd5e1)';
-  }
-  return esc(c);
 }
 
 export function fmtDateTime(iso) {
@@ -54,13 +43,20 @@ export function statusBadgeHtml(status) {
   const s = String(status || '').toLowerCase();
   const map = {
     live: 'badge-live',
-    completed: 'badge-success',
-    scheduled: 'badge-brand',
-    active: 'badge-success',
-    available: 'badge-success',
+    completed: 'badge-mint',
+    approved: 'badge-mint',
+    present: 'badge-mint',
+    scheduled: 'badge-navy',
+    active: 'badge-mint',
+    available: 'badge-mint',
+    upcoming: 'badge-cerulean',
     pending: 'badge-warning',
+    excused: 'badge-warning',
     checked_out: 'badge-warning',
     maintenance: 'badge-danger',
+    rejected: 'badge-danger',
+    absent: 'badge-danger',
+    inactive: 'badge-neutral',
     postponed: 'badge-warning',
     cancelled: 'badge-danger',
     urgent: 'badge-danger',
@@ -68,6 +64,85 @@ export function statusBadgeHtml(status) {
     normal: 'badge-neutral',
   };
   return `<span class="badge ${map[s] || 'badge-neutral'}">${esc(status)}</span>`;
+}
+
+export function sortableTh(tableId, colIdx, label, dataType = 'text') {
+  return `<th scope="col" data-type="${dataType}" data-col="${colIdx}"><button type="button" class="sort-btn" commandfor="${esc(tableId)}" command="--sort"><span>${esc(label)}</span><span aria-hidden="true">&#8645;</span></button></th>`;
+}
+
+export function initSortableTables(root = document) {
+  const supportsCommand = 'commandForElement' in HTMLButtonElement.prototype;
+  root.querySelectorAll('table[data-sortable]').forEach((table) => {
+    if (table.dataset.sortBound === '1') return;
+    table.dataset.sortBound = '1';
+
+    let announcer = document.getElementById('table-sort-status');
+    if (!announcer) {
+      announcer = document.createElement('div');
+      announcer.id = 'table-sort-status';
+      announcer.className = 'visually-hidden';
+      announcer.setAttribute('role', 'status');
+      announcer.setAttribute('aria-live', 'polite');
+      document.body.append(announcer);
+    }
+
+    const performSort = (th) => {
+      if (!th) return;
+      const tbody = table.tBodies[0];
+      if (!tbody) return;
+      const colIdx = Number(th.dataset.col ?? [...th.parentElement.children].indexOf(th));
+      const dataType = th.dataset.type || 'text';
+      const nextDir = th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';
+
+      table.querySelectorAll('thead th[aria-sort]').forEach((h) => {
+        if (h !== th) h.removeAttribute('aria-sort');
+      });
+      th.setAttribute('aria-sort', nextDir);
+
+      const rows = [...tbody.rows];
+      rows.sort((a, b) => {
+        const av = a.cells[colIdx]?.dataset.sortVal ?? a.cells[colIdx]?.textContent.trim() ?? '';
+        const bv = b.cells[colIdx]?.dataset.sortVal ?? b.cells[colIdx]?.textContent.trim() ?? '';
+        let cmp = 0;
+        if (dataType === 'number') {
+          const an = parseFloat(String(av).replace(/[^0-9.-]/g, ''));
+          const bn = parseFloat(String(bv).replace(/[^0-9.-]/g, ''));
+          cmp = (Number.isNaN(an) ? -Infinity : an) - (Number.isNaN(bn) ? -Infinity : bn);
+        } else {
+          cmp = String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' });
+        }
+        return nextDir === 'ascending' ? cmp : -cmp;
+      });
+
+      const reorder = () => {
+        for (const r of rows) {
+          if (typeof tbody.moveBefore === 'function') tbody.moveBefore(r, null);
+          else tbody.append(r);
+        }
+      };
+
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      if (!reduceMotion && typeof document.startViewTransition === 'function') {
+        document.startViewTransition(reorder);
+      } else {
+        reorder();
+      }
+      const labelText = th.querySelector('.sort-btn span')?.textContent || 'Column';
+      announcer.textContent = `${labelText} sorted ${nextDir}`;
+    };
+
+    if (supportsCommand) {
+      table.addEventListener('command', (e) => {
+        if (e.command !== '--sort') return;
+        performSort(e.source?.closest('th'));
+      });
+    } else {
+      table.addEventListener('click', (e) => {
+        const btn = e.target.closest('button.sort-btn');
+        if (btn && table.contains(btn)) performSort(btn.closest('th'));
+      });
+    }
+  });
 }
 
 export function toast(message, type = 'info') {
@@ -103,7 +178,7 @@ export function closeModal() {
 
 export function formatScoreSummary(match, sport) {
   const sd = match.score_details || {};
-  if (sd.bye) return 'BYE (Auto-Advance)';
+  if (sd.bye) return 'BYE';
   if (!sport) return '';
   if (sport.scoring_type === 'points' && sd.team_a_total !== undefined) {
     return `${sd.team_a_total} - ${sd.team_b_total}`;
@@ -119,14 +194,14 @@ export function formatScoreSummary(match, sport) {
     if (sd.format === 'series_maps' && sd.a_maps_won !== undefined) {
       return `Maps ${sd.a_maps_won} - ${sd.b_maps_won}`;
     }
-    if (sd.result) return `Result: ${sd.result}`;
+    if (sd.result) return `Result ${sd.result}`;
   }
   if (['time_asc', 'distance_desc', 'judged_score'].includes(sport.scoring_type)) {
     const entries = sd.entries || [];
     const leader = entries.find((e) => e.placement === 1);
-    return leader ? `1st: ${leader.name} (${leader.result_display})` : `${match.participants?.length || entries.length} entries`;
+    return leader ? `1st: ${leader.name} (${leader.result_display})` : `${match.participants?.length || entries.length} lanes`;
   }
-  return 'Awaiting score';
+  return 'Scheduled';
 }
 
 export function renderMatchCompactRow(m) {
@@ -135,19 +210,22 @@ export function renderMatchCompactRow(m) {
   const teamA = getTeam(m.team_a_id);
   const teamB = getTeam(m.team_b_id);
   const label = m.match_format === 'heat_race'
-    ? `${esc(sport?.name || '')} · ${esc(m.division)} (${esc(m.bracket_slot || 'Heat')})`
+    ? `${esc(sport?.name || '')} · ${esc(m.bracket_slot || 'Heat')}`
     : `${esc(teamA?.name || 'TBD')} vs ${esc(teamB?.name || 'TBD')}`;
   const scoreText = formatScoreSummary(m, sport);
+  const initials = (teamA?.short_code || sport?.sport_code || 'GM').slice(0, 3).toUpperCase();
 
   return `
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; padding:0.65rem 0; border-block-end:1px solid var(--border); flex-wrap:wrap;">
-      <div>
-        <div style="font-weight:600;">${label}</div>
-        <div class="hint">${esc(sport?.name || '')} · ${esc(m.division)} · ${esc(venue?.name || 'TBD')} · ${fmtDateTime(m.scheduled_start)}</div>
+    <div class="feed-pill-row">
+      <div class="feed-pill-left">
+        <span class="avatar-circle" style="background:var(--surface-alt); color:var(--navy); border:1px solid var(--border);">${esc(initials)}</span>
+        <div style="min-inline-size:0;">
+          <div style="font-weight:700; font-size:0.86rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${label}</div>
+          <div class="hint">${esc(sport?.name || '')} · ${esc(venue?.name || 'TBD')} · ${fmtDateTime(m.scheduled_start)}</div>
+        </div>
       </div>
-      <div style="display:flex; align-items:center; gap:0.5rem;">
-        <span class="small tabular-nums" style="font-weight:600;">${esc(scoreText)}</span>
-        ${statusBadgeHtml(m.status)}
+      <div style="display:flex; align-items:center; gap:0.4rem; flex-shrink:0;">
+        <span class="badge badge-cerulean tabular-nums">${esc(scoreText)}</span>
         ${can('admin', 'scorekeeper') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-score-modal" data-match-id="${esc(m.id)}">Score</button>` : ''}
       </div>
     </div>

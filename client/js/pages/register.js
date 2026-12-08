@@ -1,5 +1,5 @@
 /**
- * Registration Module Controller (client/register.html)
+ * Registration Module Controller (client/register.html) — 3 Roles Only
  */
 
 import { signUpWithEmail } from '../auth.js';
@@ -29,7 +29,7 @@ if (ready) {
         window.location.href = './dashboard.html';
       } else {
         showAuthFeedback(
-          'Account created! Check your email to confirm your address, then sign in on the Sign In page.',
+          'Account registered! Check your email inbox to confirm your email address, then sign in on the Sign In page.',
           'success'
         );
         form.reset();
@@ -38,7 +38,7 @@ if (ready) {
       showAuthFeedback(err.message || 'Could not create account.', 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Create My Account';
+      btn.textContent = 'Create Account';
     }
   });
 }

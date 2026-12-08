@@ -175,3 +175,94 @@ def sync_team_status_from_roster(db: Any, team_id: str, sport: dict[str, Any]) -
     team["roster_count"] = count
     team["roster_ready"] = count >= min_players
     return team
+
+
+def is_missing_relation_error(exc: Exception) -> bool:
+    code = str(getattr(exc, "code", "") or "").upper()
+    message = str(getattr(exc, "message", "") or exc).lower()
+    if code == "PGRST205":
+        return True
+    if "could not find the table" in message:
+        return True
+    if "relation" in message and "does not exist" in message:
+        return True
+    if "404" in message and "rest/v1/" in message:
+        return True
+    return False
+
+
+def raise_for_db_error(exc: Exception, migration_hint: str = "20261208_proposal_modules.sql") -> None:
+    if is_missing_relation_error(exc):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Proposal database tables are not applied on this Supabase instance yet. Run database/migrations/{migration_hint} in Supabase SQL Editor.",
+        ) from exc
+    raise exc
+
+
+def safe_select_rows(
+    db: Any,
+    table: str,
+    configure_query: Optional[Callable[[Any], Any]] = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    try:
+        table_ref = db.table(table)
+        query = configure_query(table_ref) if configure_query else table_ref.select("*")
+        res = query.execute()
+        return (list(res.data or []), True)
+    except Exception as exc:
+        if is_missing_relation_error(exc):
+            return ([], False)
+        raise
+
+
+def is_missing_column_error(exc: Exception) -> bool:
+    code = str(getattr(exc, "code", "") or "").upper()
+    message = str(getattr(exc, "message", "") or exc).lower()
+    return code == "PGRST204" or ("could not find the" in message and "column" in message)
+
+
+def execute_with_optional_columns(
+    write_fn: Callable[[dict[str, Any]], Any],
+    payload: dict[str, Any],
+    optional_keys: set[str],
+) -> Any:
+    try:
+        return write_fn(payload)
+    except Exception as exc:
+        if not is_missing_column_error(exc):
+            raise
+        trimmed = {k: v for k, v in payload.items() if k not in optional_keys}
+        if len(trimmed) == len(payload) or not trimmed:
+            raise
+        return write_fn(trimmed)
+
+
+def log_activity(
+    db: Any,
+    user: Optional[AuthUser],
+    action: str,
+    entity_type: str,
+    entity_id: Optional[str] = None,
+    summary: str = "",
+    reason: Optional[str] = None,
+    details: Optional[dict[str, Any]] = None,
+) -> Optional[dict[str, Any]]:
+    payload = {
+        "actor_id": user.id if user else None,
+        "actor_name": user.full_name if user else "System",
+        "actor_role": user.role if user else "system",
+        "action": action,
+        "entity_type": entity_type,
+        "entity_id": str(entity_id) if entity_id else None,
+        "summary": summary or f"{action} on {entity_type}",
+        "reason": reason,
+        "details": details or {},
+    }
+    try:
+        res = db.table("activity_logs").insert(payload).execute()
+        return res.data[0] if res.data else None
+    except Exception as exc:
+        if is_missing_relation_error(exc):
+            return None
+        return None

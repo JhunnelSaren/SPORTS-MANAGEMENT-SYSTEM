@@ -50,7 +50,7 @@ def create_equipment(
 def checkout_equipment(
     equipment_id: UUID,
     body: EquipmentActionRequest,
-    user: AuthUser = Depends(require_roles("admin", "coach", "scorekeeper")),
+    user: AuthUser = Depends(require_roles("admin", "scorekeeper")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     item = fetch_one(db, "equipment", str(equipment_id), "Equipment")
@@ -95,7 +95,7 @@ def checkout_equipment(
 def checkin_equipment(
     equipment_id: UUID,
     body: EquipmentActionRequest,
-    user: AuthUser = Depends(require_roles("admin", "coach", "scorekeeper")),
+    user: AuthUser = Depends(require_roles("admin", "scorekeeper")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     item = fetch_one(db, "equipment", str(equipment_id), "Equipment")

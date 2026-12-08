@@ -16,16 +16,20 @@ if __package__ and "." in __package__:
         fetch_one,
         get_db,
         get_match_participants_map,
+        log_activity,
         require_roles,
+        safe_select_rows,
     )
     from ..models import (
         ConflictCheckRequest,
         EliminationGenerateRequest,
         HeatGenerateRequest,
+        MatchBatchCreate,
         MatchCreate,
         MatchUpdate,
         RoundRobinGenerateRequest,
     )
+    from ..services.domain import ScheduleQueue
     from ..services.scheduler import (
         check_schedule_conflicts,
         generate_heat_matches,
@@ -43,16 +47,20 @@ else:
         fetch_one,
         get_db,
         get_match_participants_map,
+        log_activity,
         require_roles,
+        safe_select_rows,
     )
     from models import (
         ConflictCheckRequest,
         EliminationGenerateRequest,
         HeatGenerateRequest,
+        MatchBatchCreate,
         MatchCreate,
         MatchUpdate,
         RoundRobinGenerateRequest,
     )
+    from services.domain import ScheduleQueue
     from services.scheduler import (
         check_schedule_conflicts,
         generate_heat_matches,
@@ -90,7 +98,7 @@ def list_matches(
 @router.post("/api/matches/check-conflicts")
 def preflight_conflict_check(
     body: ConflictCheckRequest,
-    _user: AuthUser = Depends(require_roles("admin", "coach", "scorekeeper")),
+    _user: AuthUser = Depends(require_roles("admin", "scorekeeper")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     existing = db.table("matches").select("*").execute().data or []
@@ -111,8 +119,45 @@ def preflight_conflict_check(
 @router.post("/api/matches", status_code=status.HTTP_201_CREATED)
 def create_match(
     body: MatchCreate,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
+) -> dict[str, Any]:
+    created = _commit_single_match(body, db)
+    log_activity(
+        db,
+        user,
+        action="MATCH_SCHEDULED",
+        entity_type="match",
+        entity_id=str(created["id"]),
+        summary=f"Scheduled match #{created.get('match_number')} at {created.get('scheduled_start')}",
+    )
+    return created
+
+
+def _ensure_not_rejected_in_tournament(db: Any, tournament_id: str, team_ids: list[str]) -> None:
+    if not team_ids:
+        return
+    regs, available = safe_select_rows(
+        db,
+        "tournament_registrations",
+        lambda q: q.select("*").eq("tournament_id", tournament_id),
+    )
+    if not available or not regs:
+        return
+    by_team = {str(r["team_id"]): str(r.get("status") or "").upper() for r in regs}
+    for tid in team_ids:
+        if by_team.get(tid) == "REJECTED":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Team {tid} has a REJECTED tournament registration and cannot be scheduled.",
+            )
+
+
+def _commit_single_match(
+    body: MatchCreate,
+    db: Any,
+    existing_override: Optional[list[dict[str, Any]]] = None,
+    mp_map_override: Optional[dict[str, list[dict[str, Any]]]] = None,
 ) -> dict[str, Any]:
     sport = fetch_one(db, "sports", str(body.sport_id), "Sport")
     if body.venue_id:
@@ -130,9 +175,10 @@ def create_match(
     p_teams = [str(p.team_id) for p in body.participants if p.team_id]
     p_athletes = [str(p.athlete_id) for p in body.participants if p.athlete_id]
     all_team_ids = list(dict.fromkeys(team_ids + p_teams))
+    _ensure_not_rejected_in_tournament(db, str(body.tournament_id), all_team_ids)
 
-    existing = db.table("matches").select("*").execute().data or []
-    mp_map = get_match_participants_map(db, [str(m["id"]) for m in existing])
+    existing = existing_override if existing_override is not None else (db.table("matches").select("*").execute().data or [])
+    mp_map = mp_map_override if mp_map_override is not None else get_match_participants_map(db, [str(m["id"]) for m in existing])
     conflicts = check_schedule_conflicts(
         existing_matches=existing,
         venue_id=str(body.venue_id) if body.venue_id else None,
@@ -188,11 +234,40 @@ def create_match(
     return created
 
 
+@router.post("/api/matches/batch", status_code=status.HTTP_201_CREATED)
+def commit_match_batch_queue(
+    body: MatchBatchCreate,
+    user: AuthUser = Depends(require_roles("admin")),
+    db: Any = Depends(get_db),
+) -> dict[str, Any]:
+    queue = ScheduleQueue(body.matches)
+    existing = db.table("matches").select("*").execute().data or []
+    mp_map = get_match_participants_map(db, [str(m["id"]) for m in existing])
+    created_matches: list[dict[str, Any]] = []
+
+    while not queue.is_empty():
+        item = queue.dequeue()
+        created = _commit_single_match(item, db, existing_override=existing, mp_map_override=mp_map)
+        created_matches.append(created)
+        existing.append(created)
+        if created.get("participants"):
+            mp_map[str(created["id"])] = created["participants"]
+
+    log_activity(
+        db,
+        user,
+        action="MATCH_BATCH_COMMITTED",
+        entity_type="match",
+        summary=f"Committed {len(created_matches)} queued matches in sequence",
+    )
+    return {"created_count": len(created_matches), "matches": created_matches}
+
+
 @router.patch("/api/matches/{match_id}")
 def update_match(
     match_id: UUID,
     body: MatchUpdate,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     current = fetch_one(db, "matches", str(match_id), "Match")
@@ -235,17 +310,27 @@ def update_match(
     if not updates:
         return current
     res = db.table("matches").update(updates).eq("id", str(match_id)).execute()
-    return res.data[0] if res.data else current
+    updated = res.data[0] if res.data else current
+    log_activity(
+        db,
+        user,
+        action="MATCH_CANCELLED" if updated.get("status") == "cancelled" else "MATCH_UPDATED",
+        entity_type="match",
+        entity_id=str(match_id),
+        summary=f"Updated schedule/status ({updated.get('status')}) for match {match_id}",
+    )
+    return updated
 
 
 @router.delete("/api/matches/{match_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_match(
     match_id: UUID,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> None:
     fetch_one(db, "matches", str(match_id), "Match")
     db.table("matches").delete().eq("id", str(match_id)).execute()
+    log_activity(db, user, "MATCH_DELETED", "match", str(match_id), f"Removed match {match_id}")
 
 
 @router.post("/api/matches/generate/round-robin", status_code=status.HTTP_201_CREATED)

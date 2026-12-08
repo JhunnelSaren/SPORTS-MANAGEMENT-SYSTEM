@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Events &amp; Sports | SportPulse Sports Management</title>
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div class="app-frame">
+    <header id="app-topbar" class="topbar"></header>
+    <main id="main-content" class="main-workspace">
+      <div id="view-container">
+        <p class="muted">Loading Events module...</p>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="dynamic-modal" class="app-modal" closedby="any" aria-labelledby="dynamic-modal-title">
+    <div class="modal-header">
+      <h1 id="dynamic-modal-title">Modal</h1>
+      <button type="button" id="dynamic-modal-close" class="btn btn-ghost btn-sm">Close</button>
+    </div>
+    <div id="dynamic-modal-body" class="modal-body"></div>
+  </dialog>
+
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module">
+    import { initModulePage } from './js/shell.js';
+    import { eventsActions, renderEventsModule } from './js/modules/events.js';
+
+    initModulePage({
+      activePage: 'events',
+      render: renderEventsModule,
+      actions: eventsActions,
+    });
+  </script>
+</body>
+</html>

@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 class UserRole(str, Enum):
     ADMIN = "admin"
-    COACH = "coach"
     SCOREKEEPER = "scorekeeper"
     ATHLETE = "athlete"
 
@@ -60,6 +59,7 @@ class MatchStatus(str, Enum):
 # ----------------------------------------------------------------------------
 class SportCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
+    sport_code: Optional[str] = Field(None, max_length=24)
     slug: Optional[str] = Field(None, max_length=120)
     category: SportCategory
     participant_type: ParticipantType
@@ -70,6 +70,7 @@ class SportCreate(BaseModel):
     rules_config: dict[str, Any] = Field(default_factory=dict)
     event_tier: Literal["major", "minor", "swimming"] = "minor"
     point_scale: Optional[dict[str, float]] = None
+    description: Optional[str] = Field(None, max_length=600)
     is_active: bool = True
 
     @model_validator(mode="after")
@@ -81,6 +82,7 @@ class SportCreate(BaseModel):
 
 class SportUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
+    sport_code: Optional[str] = Field(None, max_length=24)
     category: Optional[SportCategory] = None
     participant_type: Optional[ParticipantType] = None
     scoring_type: Optional[ScoringType] = None
@@ -90,16 +92,29 @@ class SportUpdate(BaseModel):
     rules_config: Optional[dict[str, Any]] = None
     event_tier: Optional[Literal["major", "minor", "swimming"]] = None
     point_scale: Optional[dict[str, float]] = None
+    description: Optional[str] = Field(None, max_length=600)
     is_active: Optional[bool] = None
 
 
 class TournamentCreate(BaseModel):
     name: str = Field(..., min_length=3, max_length=150)
     season: str = Field("2026", min_length=2, max_length=30)
+    sport_id: Optional[UUID] = None
+    included_sport_ids: list[UUID] = Field(default_factory=list)
+    category_name: Optional[str] = Field(None, max_length=80)
+    format: str = "MIXED"
     start_date: date
     end_date: date
     status: Literal["upcoming", "active", "completed", "archived"] = "active"
     description: Optional[str] = None
+
+    @field_validator("format")
+    @classmethod
+    def normalize_format(cls, v: str) -> str:
+        val = v.strip().upper()
+        if val not in {"ROUND_ROBIN", "KNOCKOUT", "HEAT_RACE", "MIXED"}:
+            raise ValueError("format must be ROUND_ROBIN, KNOCKOUT, HEAT_RACE, or MIXED")
+        return val
 
     @model_validator(mode="after")
     def validate_dates(self) -> "TournamentCreate":
@@ -108,12 +123,37 @@ class TournamentCreate(BaseModel):
         return self
 
 
+class TournamentUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=3, max_length=150)
+    season: Optional[str] = Field(None, min_length=2, max_length=30)
+    sport_id: Optional[UUID] = None
+    included_sport_ids: Optional[list[UUID]] = None
+    category_name: Optional[str] = Field(None, max_length=80)
+    format: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    status: Optional[Literal["upcoming", "active", "completed", "archived"]] = None
+    description: Optional[str] = None
+
+    @field_validator("format")
+    @classmethod
+    def normalize_format(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        val = v.strip().upper()
+        if val not in {"ROUND_ROBIN", "KNOCKOUT", "HEAT_RACE", "MIXED"}:
+            raise ValueError("format must be ROUND_ROBIN, KNOCKOUT, HEAT_RACE, or MIXED")
+        return val
+
+
 # ----------------------------------------------------------------------------
 # Athletes, Teams & Rosters
 # ----------------------------------------------------------------------------
 class AthleteCreate(BaseModel):
+    player_number: Optional[str] = Field(None, max_length=32)
     full_name: str = Field(..., min_length=2, max_length=120)
     email: Optional[str] = Field(None, max_length=160)
+    gender: Literal["Male", "Female", "Other", "Open"] = "Open"
     jersey_number: Optional[int] = Field(None, ge=0, le=999)
     position: Optional[str] = Field(None, max_length=80)
     primary_sport_id: Optional[UUID] = None
@@ -121,13 +161,24 @@ class AthleteCreate(BaseModel):
     date_of_birth: Optional[date] = None
     medical_clearance: bool = False
     is_eligible: bool = True
+    status: str = "ACTIVE"
     photo_url: Optional[str] = None
     notes: Optional[str] = None
 
+    @field_validator("status")
+    @classmethod
+    def normalize_status(cls, v: str) -> str:
+        val = v.strip().upper()
+        if val not in {"ACTIVE", "INACTIVE"}:
+            raise ValueError("status must be ACTIVE or INACTIVE")
+        return val
+
 
 class AthleteUpdate(BaseModel):
+    player_number: Optional[str] = Field(None, max_length=32)
     full_name: Optional[str] = Field(None, min_length=2, max_length=120)
     email: Optional[str] = Field(None, max_length=160)
+    gender: Optional[Literal["Male", "Female", "Other", "Open"]] = None
     jersey_number: Optional[int] = Field(None, ge=0, le=999)
     position: Optional[str] = Field(None, max_length=80)
     primary_sport_id: Optional[UUID] = None
@@ -135,8 +186,19 @@ class AthleteUpdate(BaseModel):
     date_of_birth: Optional[date] = None
     medical_clearance: Optional[bool] = None
     is_eligible: Optional[bool] = None
+    status: Optional[str] = None
     photo_url: Optional[str] = None
     notes: Optional[str] = None
+
+    @field_validator("status")
+    @classmethod
+    def normalize_status(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        val = v.strip().upper()
+        if val not in {"ACTIVE", "INACTIVE"}:
+            raise ValueError("status must be ACTIVE or INACTIVE")
+        return val
 
 
 class TeamCreate(BaseModel):
@@ -145,8 +207,8 @@ class TeamCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     short_code: Optional[str] = Field(None, max_length=10)
     division: str = Field("Open", min_length=1, max_length=80)
-    coach_id: Optional[UUID] = None
-    delegation_id: Optional[UUID] = None
+    manager_name: Optional[str] = Field(None, max_length=120)
+    captain_player_id: Optional[UUID] = None
     logo_url: Optional[str] = None
     status: Literal["pending", "active", "disqualified", "withdrawn"] = "active"
     athlete_ids: list[UUID] = Field(default_factory=list)
@@ -156,8 +218,8 @@ class TeamUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     short_code: Optional[str] = Field(None, max_length=10)
     division: Optional[str] = Field(None, min_length=1, max_length=80)
-    coach_id: Optional[UUID] = None
-    delegation_id: Optional[UUID] = None
+    manager_name: Optional[str] = Field(None, max_length=120)
+    captain_player_id: Optional[UUID] = None
     logo_url: Optional[str] = None
     status: Optional[Literal["pending", "active", "disqualified", "withdrawn"]] = None
 
@@ -376,6 +438,7 @@ class ScorePayload(BaseModel):
 
 class ScoreSubmissionRequest(BaseModel):
     finalize: bool = False
+    correction_reason: Optional[str] = Field(None, max_length=500)
     payload: ScorePayload
 
 
@@ -412,38 +475,87 @@ class AnnouncementCreate(BaseModel):
     title: str = Field(..., min_length=3, max_length=160)
     body: str = Field(..., min_length=3, max_length=4000)
     priority: Literal["normal", "important", "urgent"] = "normal"
-    target_role: Literal["all", "admin", "coach", "scorekeeper", "athlete"] = "all"
+    target_role: Literal["all", "admin", "scorekeeper", "athlete"] = "all"
     is_pinned: bool = False
 
 
 # ----------------------------------------------------------------------------
-# School Palaro Delegations, Tiers & Overall Point Tabulation
+# Registrations, Attendance, Player Stats & Batch Schedule Queue
 # ----------------------------------------------------------------------------
-class DelegationCreate(BaseModel):
-    tournament_id: Optional[UUID] = None
-    name: str = Field(..., min_length=2, max_length=100)
-    short_code: str = Field(..., min_length=1, max_length=10)
-    color_hex: str = Field("#2563eb", min_length=4, max_length=20)
-    display_order: int = Field(1, ge=1, le=100)
 
 
-class PalaroEventCreate(BaseModel):
-    tournament_id: Optional[UUID] = None
-    sport_id: Optional[UUID] = None
-    name: str = Field(..., min_length=2, max_length=140)
-    event_tier: Literal["major", "minor", "swimming"] = "major"
-    point_scale: Optional[dict[str, float]] = None
-    event_order: Optional[int] = Field(None, ge=1)
-    status: Literal["upcoming", "live", "completed"] = "upcoming"
+class RegistrationCreate(BaseModel):
+    tournament_id: UUID
+    team_id: UUID
+    notes: Optional[str] = Field(None, max_length=400)
 
 
-class PalaroPlacementEntry(BaseModel):
-    delegation_id: UUID
-    placement: Optional[Literal["champion", "first", "second", "third", "custom"]] = None
-    points: Optional[float] = Field(None, ge=0, le=10000)
+class RegistrationReviewRequest(BaseModel):
+    status: str
+    notes: Optional[str] = Field(None, max_length=400)
+
+    @field_validator("status")
+    @classmethod
+    def normalize_status(cls, v: str) -> str:
+        val = v.strip().upper()
+        if val not in {"PENDING", "APPROVED", "REJECTED"}:
+            raise ValueError("status must be PENDING, APPROVED, or REJECTED")
+        return val
+
+
+class AttendanceEntryInput(BaseModel):
+    player_id: Optional[UUID] = None
+    athlete_id: Optional[UUID] = None
+    team_id: Optional[UUID] = None
+    status: str = "PRESENT"
     notes: Optional[str] = Field(None, max_length=240)
+    remarks: Optional[str] = Field(None, max_length=240)
+
+    @field_validator("status")
+    @classmethod
+    def normalize_status(cls, v: str) -> str:
+        val = v.strip().upper()
+        if val not in {"PRESENT", "ABSENT", "EXCUSED"}:
+            raise ValueError("status must be PRESENT, ABSENT, or EXCUSED")
+        return val
+
+    @model_validator(mode="after")
+    def normalize_player_ref(self) -> "AttendanceEntryInput":
+        resolved = self.player_id or self.athlete_id
+        if not resolved:
+            raise ValueError("Either player_id or athlete_id is required")
+        self.player_id = resolved
+        if self.remarks and not self.notes:
+            self.notes = self.remarks
+        return self
 
 
-class PalaroScoresUpsertRequest(BaseModel):
-    status: Literal["upcoming", "live", "completed"] = "completed"
-    entries: list[PalaroPlacementEntry] = Field(..., min_length=1)
+class AttendanceBulkRequest(BaseModel):
+    entries: list[AttendanceEntryInput] = Field(..., min_length=1)
+
+
+class PlayerStatEntryInput(BaseModel):
+    player_id: Optional[UUID] = None
+    athlete_id: Optional[UUID] = None
+    team_id: Optional[UUID] = None
+    points: int = Field(0, ge=0, le=500)
+    assists: int = Field(0, ge=0, le=200)
+    fouls: int = Field(0, ge=0, le=100)
+    minutes_played: int = Field(0, ge=0, le=300)
+    extra_stats: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def normalize_player_ref(self) -> "PlayerStatEntryInput":
+        resolved = self.player_id or self.athlete_id
+        if not resolved:
+            raise ValueError("Either player_id or athlete_id is required")
+        self.player_id = resolved
+        return self
+
+
+class PlayerStatBulkRequest(BaseModel):
+    entries: list[PlayerStatEntryInput] = Field(..., min_length=1)
+
+
+class MatchBatchCreate(BaseModel):
+    matches: list[MatchCreate] = Field(..., min_length=1, max_length=60)

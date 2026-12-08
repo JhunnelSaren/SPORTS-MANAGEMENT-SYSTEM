@@ -14,9 +14,11 @@ if __package__ and "." in __package__:
     from ..dependencies import (
         AuthUser,
         ensure_team_roster_ready,
+        execute_with_optional_columns,
         fetch_one,
         get_current_user,
         get_db,
+        log_activity,
         require_roles,
         sync_team_status_from_roster,
     )
@@ -28,9 +30,11 @@ else:
     from dependencies import (
         AuthUser,
         ensure_team_roster_ready,
+        execute_with_optional_columns,
         fetch_one,
         get_current_user,
         get_db,
+        log_activity,
         require_roles,
         sync_team_status_from_roster,
     )
@@ -72,7 +76,7 @@ def list_teams(
 @router.post("/api/teams", status_code=status.HTTP_201_CREATED)
 def create_team(
     body: TeamCreate,
-    user: AuthUser = Depends(require_roles("admin", "coach")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     sport = fetch_one(db, "sports", str(body.sport_id), "Sport")
@@ -143,19 +147,22 @@ def create_team(
     if not unique_athletes and initial_status == "active" and min_p > 1:
         initial_status = "pending"
 
-    coach_id = str(body.coach_id) if body.coach_id else (user.id if user.role == "coach" else None)
     team_payload = {
         "tournament_id": str(body.tournament_id),
         "sport_id": str(body.sport_id),
         "name": body.name.strip(),
         "short_code": (body.short_code or re.sub(r"[^A-Za-z0-9]", "", body.name)[:4]).upper(),
         "division": body.division,
-        "coach_id": coach_id,
-        "delegation_id": str(body.delegation_id) if body.delegation_id else None,
+        "manager_name": body.manager_name.strip() if body.manager_name else None,
+        "captain_player_id": str(body.captain_player_id) if body.captain_player_id else None,
         "logo_url": body.logo_url,
         "status": initial_status,
     }
-    created_team = db.table("teams").insert(team_payload).execute().data[0]
+    created_team = execute_with_optional_columns(
+        lambda p: db.table("teams").insert(p).execute(),
+        team_payload,
+        {"manager_name", "captain_player_id"},
+    ).data[0]
 
     if unique_athletes:
         roster_rows = [
@@ -174,6 +181,7 @@ def create_team(
 
     created_team["roster_count"] = len(unique_athletes)
     created_team["roster_ready"] = len(unique_athletes) >= min_p
+    log_activity(db, user, "TEAM_CREATED", "team", str(created_team["id"]), f"Created team {created_team['name']}")
     return created_team
 
 
@@ -181,12 +189,10 @@ def create_team(
 def update_team(
     team_id: UUID,
     body: TeamUpdate,
-    user: AuthUser = Depends(require_roles("admin", "coach")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     team = fetch_one(db, "teams", str(team_id), "Team")
-    if user.role == "coach" and str(team.get("coach_id") or "") != user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Coaches can only update their own teams.")
 
     updates = body.model_dump(exclude_unset=True, mode="json")
     if updates.get("status") == "active":
@@ -194,18 +200,25 @@ def update_team(
         ensure_team_roster_ready(db, str(team_id), sport)
     if not updates:
         return team
-    res = db.table("teams").update(updates).eq("id", str(team_id)).execute()
-    return res.data[0] if res.data else team
+    res = execute_with_optional_columns(
+        lambda p: db.table("teams").update(p).eq("id", str(team_id)).execute(),
+        updates,
+        {"manager_name", "captain_player_id"},
+    )
+    updated = res.data[0] if res.data else team
+    log_activity(db, user, "TEAM_UPDATED", "team", str(team_id), f"Updated team {updated['name']}")
+    return updated
 
 
 @router.delete("/api/teams/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_team(
     team_id: UUID,
-    _user: AuthUser = Depends(require_roles("admin")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> None:
-    fetch_one(db, "teams", str(team_id), "Team")
+    team = fetch_one(db, "teams", str(team_id), "Team")
     db.table("teams").delete().eq("id", str(team_id)).execute()
+    log_activity(db, user, "TEAM_DELETED", "team", str(team_id), f"Deleted team {team['name']}")
 
 
 @router.get("/api/teams/{team_id}/roster")
@@ -248,12 +261,10 @@ def get_team_roster(
 def add_athlete_to_roster(
     team_id: UUID,
     body: RosterAddRequest,
-    user: AuthUser = Depends(require_roles("admin", "coach")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     team = fetch_one(db, "teams", str(team_id), "Team")
-    if user.role == "coach" and str(team.get("coach_id") or "") != user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Coaches can only edit rosters for their own teams.")
 
     sport = fetch_one(db, "sports", str(team["sport_id"]), "Sport")
     athlete = fetch_one(db, "athletes", str(body.athlete_id), "Athlete")
@@ -314,12 +325,10 @@ def add_athlete_to_roster(
 def remove_athlete_from_roster(
     team_id: UUID,
     athlete_id: UUID,
-    user: AuthUser = Depends(require_roles("admin", "coach")),
+    user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     team = fetch_one(db, "teams", str(team_id), "Team")
-    if user.role == "coach" and str(team.get("coach_id") or "") != user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Coaches can only edit rosters for their own teams.")
 
     sport = fetch_one(db, "sports", str(team["sport_id"]), "Sport")
     db.table("team_rosters").delete().eq("team_id", str(team_id)).eq("athlete_id", str(athlete_id)).execute()

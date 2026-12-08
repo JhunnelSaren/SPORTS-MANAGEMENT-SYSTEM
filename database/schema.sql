@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     email text UNIQUE NOT NULL,
     full_name text NOT NULL,
     role text NOT NULL DEFAULT 'athlete'
-        CHECK (role IN ('admin', 'coach', 'scorekeeper', 'athlete')),
+        CHECK (role IN ('admin', 'scorekeeper', 'athlete')),
     avatar_url text,
     phone text,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -55,7 +55,7 @@ DECLARE
     display_name text;
 BEGIN
     requested_role := lower(coalesce(new.raw_user_meta_data ->> 'role', 'athlete'));
-    IF requested_role NOT IN ('admin', 'coach', 'scorekeeper', 'athlete') THEN
+    IF requested_role NOT IN ('admin', 'scorekeeper', 'athlete') THEN
         requested_role := 'athlete';
     END IF;
 
@@ -120,9 +120,16 @@ CREATE TABLE IF NOT EXISTS public.tournaments (
     status text NOT NULL DEFAULT 'active'
         CHECK (status IN ('upcoming', 'active', 'completed', 'archived')),
     description text,
+    sport_id uuid REFERENCES public.sports(id) ON DELETE SET NULL,
+    category_name text NOT NULL DEFAULT 'Open',
+    format text NOT NULL DEFAULT 'MIXED'
+        CHECK (format IN ('ROUND_ROBIN', 'KNOCKOUT', 'HEAT_RACE', 'MIXED')),
+    included_sport_ids uuid[] NOT NULL DEFAULT '{}',
     created_at timestamptz NOT NULL DEFAULT now(),
     CHECK (end_date >= start_date)
 );
+
+CREATE INDEX IF NOT EXISTS idx_tournaments_sport ON public.tournaments(sport_id);
 
 CREATE TABLE IF NOT EXISTS public.sports (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -339,7 +346,7 @@ CREATE TABLE IF NOT EXISTS public.announcements (
     priority text NOT NULL DEFAULT 'normal'
         CHECK (priority IN ('normal', 'important', 'urgent')),
     target_role text NOT NULL DEFAULT 'all'
-        CHECK (target_role IN ('all', 'admin', 'coach', 'scorekeeper', 'athlete')),
+        CHECK (target_role IN ('all', 'admin', 'scorekeeper', 'athlete')),
     is_pinned boolean NOT NULL DEFAULT false,
     author_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
     published_at timestamptz NOT NULL DEFAULT now()
@@ -471,114 +478,76 @@ CREATE POLICY "sports_admin_delete" ON public.sports
     FOR DELETE TO authenticated
     USING (private.current_user_role() = 'admin');
 
--- Athletes (Authenticated read, Admin & Coach write, Admin delete)
+-- Athletes (Authenticated read, Admin write & delete)
 DROP POLICY IF EXISTS "athletes_read_authenticated" ON public.athletes;
 CREATE POLICY "athletes_read_authenticated" ON public.athletes
     FOR SELECT TO authenticated USING (true);
 
 DROP POLICY IF EXISTS "athletes_admin_coach_insert" ON public.athletes;
-CREATE POLICY "athletes_admin_coach_insert" ON public.athletes
+DROP POLICY IF EXISTS "athletes_admin_insert" ON public.athletes;
+CREATE POLICY "athletes_admin_insert" ON public.athletes
     FOR INSERT TO authenticated
-    WITH CHECK (private.current_user_role() IN ('admin', 'coach'));
+    WITH CHECK (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "athletes_admin_coach_update" ON public.athletes;
-CREATE POLICY "athletes_admin_coach_update" ON public.athletes
+DROP POLICY IF EXISTS "athletes_admin_update" ON public.athletes;
+CREATE POLICY "athletes_admin_update" ON public.athletes
     FOR UPDATE TO authenticated
-    USING (private.current_user_role() IN ('admin', 'coach'))
-    WITH CHECK (private.current_user_role() IN ('admin', 'coach'));
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "athletes_admin_delete" ON public.athletes;
 CREATE POLICY "athletes_admin_delete" ON public.athletes
     FOR DELETE TO authenticated
     USING (private.current_user_role() = 'admin');
 
--- Teams (Public/auth read, Admin full access, Coach manages own teams)
+-- Teams (Public/auth read, Admin full access)
 DROP POLICY IF EXISTS "teams_read_all" ON public.teams;
 CREATE POLICY "teams_read_all" ON public.teams
     FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "teams_admin_coach_insert" ON public.teams;
-CREATE POLICY "teams_admin_coach_insert" ON public.teams
+DROP POLICY IF EXISTS "teams_admin_insert" ON public.teams;
+CREATE POLICY "teams_admin_insert" ON public.teams
     FOR INSERT TO authenticated
-    WITH CHECK (
-        private.current_user_role() = 'admin'
-        OR (private.current_user_role() = 'coach' AND (coach_id = (SELECT auth.uid()) OR coach_id IS NULL))
-    );
+    WITH CHECK (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "teams_admin_coach_update" ON public.teams;
-CREATE POLICY "teams_admin_coach_update" ON public.teams
+DROP POLICY IF EXISTS "teams_admin_update" ON public.teams;
+CREATE POLICY "teams_admin_update" ON public.teams
     FOR UPDATE TO authenticated
-    USING (
-        private.current_user_role() = 'admin'
-        OR (private.current_user_role() = 'coach' AND coach_id = (SELECT auth.uid()))
-    )
-    WITH CHECK (
-        private.current_user_role() = 'admin'
-        OR (private.current_user_role() = 'coach' AND coach_id = (SELECT auth.uid()))
-    );
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "teams_admin_delete" ON public.teams;
 CREATE POLICY "teams_admin_delete" ON public.teams
     FOR DELETE TO authenticated
     USING (private.current_user_role() = 'admin');
 
--- Team Rosters
+-- Team Rosters (Authenticated read, Admin manage)
 DROP POLICY IF EXISTS "rosters_read_all" ON public.team_rosters;
 CREATE POLICY "rosters_read_all" ON public.team_rosters
     FOR SELECT TO authenticated USING (true);
 
 DROP POLICY IF EXISTS "rosters_admin_coach_manage" ON public.team_rosters;
 DROP POLICY IF EXISTS "rosters_admin_coach_insert" ON public.team_rosters;
-CREATE POLICY "rosters_admin_coach_insert" ON public.team_rosters
+DROP POLICY IF EXISTS "rosters_admin_insert" ON public.team_rosters;
+CREATE POLICY "rosters_admin_insert" ON public.team_rosters
     FOR INSERT TO authenticated
-    WITH CHECK (
-        private.current_user_role() = 'admin'
-        OR (
-            private.current_user_role() = 'coach'
-            AND EXISTS (
-                SELECT 1 FROM public.teams t
-                WHERE t.id = team_id AND t.coach_id = (SELECT auth.uid())
-            )
-        )
-    );
+    WITH CHECK (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "rosters_admin_coach_update" ON public.team_rosters;
-CREATE POLICY "rosters_admin_coach_update" ON public.team_rosters
+DROP POLICY IF EXISTS "rosters_admin_update" ON public.team_rosters;
+CREATE POLICY "rosters_admin_update" ON public.team_rosters
     FOR UPDATE TO authenticated
-    USING (
-        private.current_user_role() = 'admin'
-        OR (
-            private.current_user_role() = 'coach'
-            AND EXISTS (
-                SELECT 1 FROM public.teams t
-                WHERE t.id = team_id AND t.coach_id = (SELECT auth.uid())
-            )
-        )
-    )
-    WITH CHECK (
-        private.current_user_role() = 'admin'
-        OR (
-            private.current_user_role() = 'coach'
-            AND EXISTS (
-                SELECT 1 FROM public.teams t
-                WHERE t.id = team_id AND t.coach_id = (SELECT auth.uid())
-            )
-        )
-    );
+    USING (private.current_user_role() = 'admin')
+    WITH CHECK (private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "rosters_admin_coach_delete" ON public.team_rosters;
-CREATE POLICY "rosters_admin_coach_delete" ON public.team_rosters
+DROP POLICY IF EXISTS "rosters_admin_delete" ON public.team_rosters;
+CREATE POLICY "rosters_admin_delete" ON public.team_rosters
     FOR DELETE TO authenticated
-    USING (
-        private.current_user_role() = 'admin'
-        OR (
-            private.current_user_role() = 'coach'
-            AND EXISTS (
-                SELECT 1 FROM public.teams t
-                WHERE t.id = team_id AND t.coach_id = (SELECT auth.uid())
-            )
-        )
-    );
+    USING (private.current_user_role() = 'admin');
 
 -- Venues (Public read, Admin write)
 DROP POLICY IF EXISTS "venues_read_all" ON public.venues;
@@ -662,8 +631,8 @@ CREATE POLICY "equipment_admin_delete" ON public.equipment
 DROP POLICY IF EXISTS "equipment_staff_update" ON public.equipment;
 CREATE POLICY "equipment_staff_update" ON public.equipment
     FOR UPDATE TO authenticated
-    USING (private.current_user_role() IN ('admin', 'coach', 'scorekeeper'))
-    WITH CHECK (private.current_user_role() IN ('admin', 'coach', 'scorekeeper'));
+    USING (private.current_user_role() IN ('admin', 'scorekeeper'))
+    WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
 
 DROP POLICY IF EXISTS "equipment_logs_read" ON public.equipment_logs;
 CREATE POLICY "equipment_logs_read" ON public.equipment_logs
@@ -672,7 +641,7 @@ CREATE POLICY "equipment_logs_read" ON public.equipment_logs
 DROP POLICY IF EXISTS "equipment_logs_staff_insert" ON public.equipment_logs;
 CREATE POLICY "equipment_logs_staff_insert" ON public.equipment_logs
     FOR INSERT TO authenticated
-    WITH CHECK (private.current_user_role() IN ('admin', 'coach', 'scorekeeper'));
+    WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
 
 -- Announcements
 DROP POLICY IF EXISTS "announcements_read_role_filtered" ON public.announcements;
@@ -727,7 +696,7 @@ CREATE POLICY "sports_media_staff_upload" ON storage.objects
     FOR INSERT TO authenticated
     WITH CHECK (
         bucket_id = 'sports-media'
-        AND private.current_user_role() IN ('admin', 'coach')
+        AND private.current_user_role() = 'admin'
     );
 
 DROP POLICY IF EXISTS "sports_media_staff_update" ON storage.objects;
@@ -735,11 +704,11 @@ CREATE POLICY "sports_media_staff_update" ON storage.objects
     FOR UPDATE TO authenticated
     USING (
         bucket_id = 'sports-media'
-        AND private.current_user_role() IN ('admin', 'coach')
+        AND private.current_user_role() = 'admin'
     )
     WITH CHECK (
         bucket_id = 'sports-media'
-        AND private.current_user_role() IN ('admin', 'coach')
+        AND private.current_user_role() = 'admin'
     );
 
 DROP POLICY IF EXISTS "sports_media_admin_delete" ON storage.objects;
@@ -965,20 +934,10 @@ ON CONFLICT (slug) DO UPDATE
         rules_config = EXCLUDED.rules_config;
 
 -- ----------------------------------------------------------------------------
--- 11. REALISTIC SAMPLE SEED DATA
+-- 11. MASTER SAMPLE RESOURCES (VENUES, ATHLETES, EQUIPMENT & NOTICES)
+-- Events / tournaments are created manually by admins so each organizer
+-- chooses the title (e.g., "ACLC Palaro") and selected included sports.
 -- ----------------------------------------------------------------------------
-INSERT INTO public.tournaments (id, name, season, start_date, end_date, status, description)
-VALUES (
-    'a0000000-0000-4000-8000-000000000001',
-    '2026 National Collegiate Sports Festival',
-    '2026',
-    current_date - 7,
-    current_date + 21,
-    'active',
-    'Multi-sport championship featuring team ball sports, combat/racket events, track & aquatics heats, and mind/esports brackets.'
-)
-ON CONFLICT (id) DO NOTHING;
-
 INSERT INTO public.venues (id, name, venue_type, location, capacity, supported_sports, status)
 VALUES
     ('c0000000-0000-4000-8000-000000000001', 'Main Arena Court A', 'Indoor Hardwood Court', 'North Athletic Complex', 4500, '["Basketball", "3x3 Basketball", "Volleyball", "Cheerleading"]'::jsonb, 'available'),
@@ -987,23 +946,6 @@ VALUES
     ('c0000000-0000-4000-8000-000000000004', 'Combat & Racket Pavilion', 'Multi-Mat Indoor Hall', 'South Sports Pavilion', 1800, '["Badminton", "Table Tennis", "Arnis", "Taekwondo", "Karate", "Boxing", "Sepak Takraw"]'::jsonb, 'available'),
     ('c0000000-0000-4000-8000-000000000005', 'Turf Pitch 1', 'FIFA-Grade Turf Field', 'West Field Grounds', 3000, '["Football", "Futsal", "Softball", "Baseball"]'::jsonb, 'available'),
     ('c0000000-0000-4000-8000-000000000006', 'Esports & Mind Arena', 'Digital Broadcast Stage', 'Innovation Hall B2', 900, '["Chess", "Esports - MLBB", "Esports - Valorant", "Esports - Dota 2", "Dancesport"]'::jsonb, 'available')
-ON CONFLICT (id) DO NOTHING;
-
--- Sample Teams across all 4 sport categories
-INSERT INTO public.teams (id, tournament_id, sport_id, name, short_code, division, status)
-VALUES
-    ('d0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 'Titan Falcons', 'TF', 'Men''s', 'active'),
-    ('d0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 'Apex Spartans', 'AS', 'Men''s', 'active'),
-    ('d0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 'Metro Bulldogs', 'MB', 'Men''s', 'active'),
-    ('d0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 'Coastal Mariners', 'CM', 'Men''s', 'active'),
-    ('d0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000003', 'Lady Falcons', 'LF', 'Women''s', 'active'),
-    ('d0000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000003', 'Valkyrie Spikers', 'VS', 'Women''s', 'active'),
-    ('d0000000-0000-4000-8000-000000000007', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000010', 'Marco Reyes (Shuttle Club)', 'MR', 'Men''s Singles', 'active'),
-    ('d0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000010', 'Liam Tan (Shuttle Club)', 'LT', 'Men''s Singles', 'active'),
-    ('d0000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000022', 'Elena Navarro', 'EN', 'Rapid Open', 'active'),
-    ('d0000000-0000-4000-8000-000000000010', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000022', 'Daniel Cruz', 'DC', 'Rapid Open', 'active'),
-    ('d0000000-0000-4000-8000-000000000011', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000025', 'Cyber Phantoms', 'CPH', 'Open Varsity', 'active'),
-    ('d0000000-0000-4000-8000-000000000012', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000025', 'Nova Esports', 'NVA', 'Open Varsity', 'active')
 ON CONFLICT (id) DO NOTHING;
 
 -- Sample Athletes
@@ -1028,167 +970,6 @@ VALUES
     ('e0000000-0000-4000-8000-000000000017', 'Kyla Soriano', 'kyla.s@campus.edu', 4, 'Swimmer', 'b0000000-0000-4000-8000-000000000020', 'Women''s 50m Freestyle', false, true)
 ON CONFLICT (id) DO NOTHING;
 
--- Sample Rosters
-INSERT INTO public.team_rosters (team_id, athlete_id, tournament_id, sport_id, jersey_number, role_in_team)
-VALUES
-    ('d0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 7, 'Captain'),
-    ('d0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 11, 'Starter'),
-    ('d0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 23, 'Starter'),
-    ('d0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 15, 'Starter'),
-    ('d0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 34, 'Starter'),
-    ('d0000000-0000-4000-8000-000000000002', 'e0000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', 3, 'Captain'),
-    ('d0000000-0000-4000-8000-000000000005', 'e0000000-0000-4000-8000-000000000007', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000003', 9, 'Captain'),
-    ('d0000000-0000-4000-8000-000000000005', 'e0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000003', 12, 'Setter'),
-    ('d0000000-0000-4000-8000-000000000007', 'e0000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000010', 1, 'Singles'),
-    ('d0000000-0000-4000-8000-000000000008', 'e0000000-0000-4000-8000-000000000010', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000010', 2, 'Singles'),
-    ('d0000000-0000-4000-8000-000000000009', 'e0000000-0000-4000-8000-000000000015', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000022', NULL, 'Player'),
-    ('d0000000-0000-4000-8000-000000000010', 'e0000000-0000-4000-8000-000000000016', 'a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000022', NULL, 'Player')
-ON CONFLICT (team_id, athlete_id) DO NOTHING;
-
--- Sample Matches (Completed + Live + Scheduled across all 4 categories)
-INSERT INTO public.matches (
-    id, tournament_id, sport_id, venue_id, division, match_format,
-    round_number, match_number, bracket_slot,
-    team_a_id, team_b_id, winner_team_id, is_draw,
-    scheduled_start, scheduled_end, status, score_details
-)
-VALUES
-    (
-        'f0000000-0000-4000-8000-000000000001',
-        'a0000000-0000-4000-8000-000000000001',
-        'b0000000-0000-4000-8000-000000000001',
-        'c0000000-0000-4000-8000-000000000001',
-        'Men''s', 'round_robin', 1, 1, 'RR-1',
-        'd0000000-0000-4000-8000-000000000001',
-        'd0000000-0000-4000-8000-000000000002',
-        'd0000000-0000-4000-8000-000000000001',
-        false,
-        now() - interval '2 days',
-        now() - interval '2 days' + interval '90 minutes',
-        'completed',
-        '{"scoring_type": "points", "team_a_periods": [22, 18, 24, 20], "team_b_periods": [19, 20, 17, 21], "team_a_total": 84, "team_b_total": 77, "winner_side": "team_a"}'::jsonb
-    ),
-    (
-        'f0000000-0000-4000-8000-000000000002',
-        'a0000000-0000-4000-8000-000000000001',
-        'b0000000-0000-4000-8000-000000000001',
-        'c0000000-0000-4000-8000-000000000001',
-        'Men''s', 'round_robin', 1, 2, 'RR-2',
-        'd0000000-0000-4000-8000-000000000003',
-        'd0000000-0000-4000-8000-000000000004',
-        'd0000000-0000-4000-8000-000000000003',
-        false,
-        now() - interval '1 day',
-        now() - interval '1 day' + interval '90 minutes',
-        'completed',
-        '{"scoring_type": "points", "team_a_periods": [25, 21, 19, 24], "team_b_periods": [18, 22, 20, 19], "team_a_total": 89, "team_b_total": 79, "winner_side": "team_a"}'::jsonb
-    ),
-    (
-        'f0000000-0000-4000-8000-000000000003',
-        'a0000000-0000-4000-8000-000000000001',
-        'b0000000-0000-4000-8000-000000000001',
-        'c0000000-0000-4000-8000-000000000001',
-        'Men''s', 'round_robin', 2, 1, 'RR-3',
-        'd0000000-0000-4000-8000-000000000001',
-        'd0000000-0000-4000-8000-000000000003',
-        NULL,
-        false,
-        now() + interval '1 day',
-        now() + interval '1 day' + interval '90 minutes',
-        'scheduled',
-        '{}'::jsonb
-    ),
-    (
-        'f0000000-0000-4000-8000-000000000004',
-        'a0000000-0000-4000-8000-000000000001',
-        'b0000000-0000-4000-8000-000000000003',
-        'c0000000-0000-4000-8000-000000000001',
-        'Women''s', 'head_to_head', 1, 1, 'Match 1',
-        'd0000000-0000-4000-8000-000000000005',
-        'd0000000-0000-4000-8000-000000000006',
-        'd0000000-0000-4000-8000-000000000005',
-        false,
-        now() - interval '12 hours',
-        now() - interval '10 hours',
-        'completed',
-        '{"scoring_type": "sets", "sets": [{"set_number": 1, "a": 25, "b": 21}, {"set_number": 2, "a": 23, "b": 25}, {"set_number": 3, "a": 25, "b": 18}, {"set_number": 4, "a": 25, "b": 20}], "sets_won_a": 3, "sets_won_b": 1, "winner_side": "team_a"}'::jsonb
-    ),
-    (
-        'f0000000-0000-4000-8000-000000000005',
-        'a0000000-0000-4000-8000-000000000001',
-        'b0000000-0000-4000-8000-000000000010',
-        'c0000000-0000-4000-8000-000000000004',
-        'Men''s Singles', 'single_elimination', 1, 1, 'SF-1',
-        'd0000000-0000-4000-8000-000000000007',
-        'd0000000-0000-4000-8000-000000000008',
-        NULL,
-        false,
-        now() - interval '20 minutes',
-        now() + interval '40 minutes',
-        'live',
-        '{"scoring_type": "sets", "sets": [{"set_number": 1, "a": 21, "b": 17}, {"set_number": 2, "a": 14, "b": 16}], "sets_won_a": 1, "sets_won_b": 0}'::jsonb
-    ),
-    (
-        'f0000000-0000-4000-8000-000000000006',
-        'a0000000-0000-4000-8000-000000000001',
-        'b0000000-0000-4000-8000-000000000017',
-        'c0000000-0000-4000-8000-000000000002',
-        'Men''s 100m', 'heat_race', 1, 1, 'Heat 1',
-        NULL, NULL, NULL, false,
-        now() - interval '6 hours',
-        now() - interval '5 hours 30 minutes',
-        'completed',
-        '{"scoring_type": "time_asc", "unit": "seconds", "entries": [{"athlete_id": "e0000000-0000-4000-8000-000000000011", "name": "Noah Enriquez", "lane": 3, "time_seconds": 10.64, "result_display": "10.64s", "placement": 1, "status": "finished"}, {"athlete_id": "e0000000-0000-4000-8000-000000000012", "name": "Kenji Morales", "lane": 4, "time_seconds": 10.78, "result_display": "10.78s", "placement": 2, "status": "finished"}, {"athlete_id": "e0000000-0000-4000-8000-000000000013", "name": "Ethan Pineda", "lane": 5, "time_seconds": 10.95, "result_display": "10.95s", "placement": 3, "status": "finished"}, {"athlete_id": "e0000000-0000-4000-8000-000000000014", "name": "Lucas Mercado", "lane": 6, "time_seconds": 11.12, "result_display": "11.12s", "placement": 4, "status": "finished"}]}'::jsonb
-    ),
-    (
-        'f0000000-0000-4000-8000-000000000007',
-        'a0000000-0000-4000-8000-000000000001',
-        'b0000000-0000-4000-8000-000000000022',
-        'c0000000-0000-4000-8000-000000000006',
-        'Rapid Open', 'round_robin', 1, 1, 'Board 1',
-        'd0000000-0000-4000-8000-000000000009',
-        'd0000000-0000-4000-8000-000000000010',
-        NULL, true,
-        now() - interval '3 hours',
-        now() - interval '2 hours',
-        'completed',
-        '{"scoring_type": "match_points", "format": "chess", "result": "0.5-0.5", "a_points": 0.5, "b_points": 0.5, "winner_side": "draw"}'::jsonb
-    ),
-    (
-        'f0000000-0000-4000-8000-000000000008',
-        'a0000000-0000-4000-8000-000000000001',
-        'b0000000-0000-4000-8000-000000000025',
-        'c0000000-0000-4000-8000-000000000006',
-        'Open Varsity', 'single_elimination', 1, 1, 'SF-1',
-        'd0000000-0000-4000-8000-000000000011',
-        'd0000000-0000-4000-8000-000000000012',
-        NULL, false,
-        now() + interval '2 days',
-        now() + interval '2 days' + interval '2 hours',
-        'scheduled',
-        '{}'::jsonb
-    )
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.match_participants (
-    match_id, athlete_id, lane_or_order, result_value, result_display, placement, points_awarded, status
-)
-SELECT
-    'f0000000-0000-4000-8000-000000000006',
-    v.athlete_id, v.lane, v.val, v.disp, v.place, v.pts, 'finished'
-FROM (
-    VALUES
-        ('e0000000-0000-4000-8000-000000000011'::uuid, 3, 10.64::numeric, '10.64s', 1, 10::numeric),
-        ('e0000000-0000-4000-8000-000000000012'::uuid, 4, 10.78::numeric, '10.78s', 2, 8::numeric),
-        ('e0000000-0000-4000-8000-000000000013'::uuid, 5, 10.95::numeric, '10.95s', 3, 6::numeric),
-        ('e0000000-0000-4000-8000-000000000014'::uuid, 6, 11.12::numeric, '11.12s', 4, 5::numeric)
-) AS v(athlete_id, lane, val, disp, place, pts)
-WHERE NOT EXISTS (
-    SELECT 1 FROM public.match_participants mp
-    WHERE mp.match_id = 'f0000000-0000-4000-8000-000000000006'
-      AND mp.athlete_id = v.athlete_id
-);
-
 -- Sample Equipment Inventory
 INSERT INTO public.equipment (id, name, sport_id, category, total_quantity, available_quantity, condition, status, notes)
 VALUES
@@ -1200,301 +981,205 @@ VALUES
     ('a1000000-0000-4000-8000-000000000006', 'DGT 3000 Digital Chess Clocks', 'b0000000-0000-4000-8000-000000000022', 'Timers', 24, 20, 'new', 'available', 'FIDE increment presets loaded')
 ON CONFLICT (id) DO NOTHING;
 
--- Sample Announcements
-INSERT INTO public.announcements (id, tournament_id, title, body, priority, target_role, is_pinned)
+INSERT INTO public.sports (id, name, slug, category, participant_type, scoring_type, min_players, max_players, divisions, rules_config)
 VALUES
-    (
-        'a2000000-0000-4000-8000-000000000001',
-        'a0000000-0000-4000-8000-000000000001',
-        'Welcome to the 2026 National Collegiate Sports Festival',
-        'All coaches must verify athlete medical clearances and finalized team rosters at least 2 hours prior to their opening match.',
-        'important',
-        'all',
-        true
-    ),
-    (
-        'a2000000-0000-4000-8000-000000000002',
-        'a0000000-0000-4000-8000-000000000001',
-        'Scorekeeper Briefing: Dynamic JSONB Live Scoring Active',
-        'Scorekeepers can now record quarter/set/round breakdowns, track heat lane times, and chess draws directly in Live Scoring. Standings update automatically upon match finalization.',
-        'normal',
-        'scorekeeper',
-        false
-    ),
-    (
-        'a2000000-0000-4000-8000-000000000003',
-        'a0000000-0000-4000-8000-000000000001',
-        'Aquatics Medical Clearance Reminder',
-        'Athletes pending medical clearance must submit signed forms before swimming heats begin tomorrow morning.',
-        'urgent',
-        'coach',
-        false
-    )
-ON CONFLICT (id) DO NOTHING;
-
+    ('b0000000-0000-4000-8000-000000000028', 'Pickleball', 'pickleball', 'individual_dual_combat', 'doubles', 'sets', 1, 2, '["Men''s", "Women''s", "Mixed"]'::jsonb, '{"best_of_sets": 3, "points_per_set": 11, "win_by": 2, "win_points": 2, "loss_points": 0}'::jsonb),
+    ('b0000000-0000-4000-8000-000000000029', 'Billiards', 'billiards', 'individual_dual_combat', 'individual', 'sets', 1, 2, '["Men''s Single", "Women''s Single", "Men''s Double", "Women''s Double"]'::jsonb, '{"best_of_sets": 5, "points_per_set": 1, "win_by": 1, "win_points": 2, "loss_points": 0}'::jsonb),
+    ('b0000000-0000-4000-8000-000000000030', 'Esports - CODM', 'esports-codm', 'mind_judged_esports', 'team', 'match_points', 5, 6, '["Open Varsity"]'::jsonb, '{"format": "series_maps", "best_of": 3, "map_label": "Map", "win_points": 3, "loss_points": 0}'::jsonb),
+    ('b0000000-0000-4000-8000-000000000031', 'Mass Dance & Hiphop', 'mass-dance-hiphop', 'mind_judged_esports', 'team', 'judged_score', 6, 30, '["Mass Dance", "HIPHOP", "Dance 3rd Kind"]'::jsonb, '{"criteria": ["Choreography", "Synchronization", "Energy & Stage Presence", "Costume & Theme"], "max_score": 25}'::jsonb),
+    ('b0000000-0000-4000-8000-000000000032', 'Laro ng Lahi & Cultural Events', 'laro-ng-lahi', 'mind_judged_esports', 'team', 'judged_score', 1, 20, '["Laro ng Lahi", "Pageant", "Vocal", "Parade & Banner"]'::jsonb, '{"criteria": ["Performance", "Teamwork", "Presentation"], "max_score": 10}'::jsonb)
+ON CONFLICT (slug) DO UPDATE
+    SET divisions = EXCLUDED.divisions,
+        rules_config = EXCLUDED.rules_config;
 
 -- ----------------------------------------------------------------------------
--- 12. SCHOOL PALARO POINT SYSTEMS, DELEGATIONS & OVERALL TABULATION MATRIX
+-- 12. EVENTS, INCLUDED SPORTS, REGISTRATIONS, ATTENDANCE, STATS & AUDIT
 -- ----------------------------------------------------------------------------
 ALTER TABLE public.sports
-    ADD COLUMN IF NOT EXISTS event_tier text NOT NULL DEFAULT 'minor'
-        CHECK (event_tier IN ('major', 'minor', 'swimming'));
+    ADD COLUMN IF NOT EXISTS sport_code text,
+    ADD COLUMN IF NOT EXISTS description text;
 
-ALTER TABLE public.sports
-    ADD COLUMN IF NOT EXISTS point_scale jsonb NOT NULL
-        DEFAULT '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb;
+UPDATE public.sports
+SET sport_code = upper(regexp_replace(left(slug, 6), '[^a-zA-Z0-9]', '', 'g'))
+WHERE sport_code IS NULL;
 
-CREATE TABLE IF NOT EXISTS public.delegations (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    tournament_id uuid NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
-    name text NOT NULL,
-    short_code text NOT NULL,
-    color_hex text NOT NULL DEFAULT '#2563eb',
-    display_order integer NOT NULL DEFAULT 1,
-    is_active boolean NOT NULL DEFAULT true,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (tournament_id, name)
-);
+ALTER TABLE public.athletes
+    ADD COLUMN IF NOT EXISTS player_number text,
+    ADD COLUMN IF NOT EXISTS gender text NOT NULL DEFAULT 'Open',
+    ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'ACTIVE'
+        CHECK (status IN ('ACTIVE', 'INACTIVE'));
 
-CREATE INDEX IF NOT EXISTS idx_delegations_tournament ON public.delegations(tournament_id, display_order);
+WITH numbered AS (
+    SELECT id, row_number() OVER (ORDER BY created_at, id) AS rn
+    FROM public.athletes
+    WHERE player_number IS NULL
+)
+UPDATE public.athletes a
+SET player_number = 'PLR-' || lpad(n.rn::text, 4, '0')
+FROM numbered n
+WHERE a.id = n.id;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_athletes_player_number
+    ON public.athletes(player_number)
+    WHERE player_number IS NOT NULL;
 
 ALTER TABLE public.teams
-    ADD COLUMN IF NOT EXISTS delegation_id uuid REFERENCES public.delegations(id) ON DELETE SET NULL;
+    ADD COLUMN IF NOT EXISTS captain_player_id uuid REFERENCES public.athletes(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS manager_name text;
 
-CREATE INDEX IF NOT EXISTS idx_teams_delegation ON public.teams(delegation_id);
+CREATE INDEX IF NOT EXISTS idx_teams_captain ON public.teams(captain_player_id);
 
-CREATE TABLE IF NOT EXISTS public.palaro_events (
+CREATE TABLE IF NOT EXISTS public.event_sports (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id uuid NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
+    sport_id uuid NOT NULL REFERENCES public.sports(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (event_id, sport_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_event_sports_event ON public.event_sports(event_id);
+CREATE INDEX IF NOT EXISTS idx_event_sports_sport ON public.event_sports(sport_id);
+
+CREATE TABLE IF NOT EXISTS public.tournament_registrations (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tournament_id uuid NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
-    sport_id uuid REFERENCES public.sports(id) ON DELETE SET NULL,
-    name text NOT NULL,
-    event_tier text NOT NULL CHECK (event_tier IN ('major', 'minor', 'swimming')),
-    point_scale jsonb NOT NULL DEFAULT '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb,
-    event_order integer NOT NULL DEFAULT 1,
-    status text NOT NULL DEFAULT 'completed' CHECK (status IN ('upcoming', 'live', 'completed')),
-    created_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (tournament_id, name)
-);
-
-CREATE INDEX IF NOT EXISTS idx_palaro_events_tournament ON public.palaro_events(tournament_id, event_order);
-CREATE INDEX IF NOT EXISTS idx_palaro_events_sport ON public.palaro_events(sport_id);
-
-CREATE TABLE IF NOT EXISTS public.palaro_scores (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    event_id uuid NOT NULL REFERENCES public.palaro_events(id) ON DELETE CASCADE,
-    delegation_id uuid NOT NULL REFERENCES public.delegations(id) ON DELETE CASCADE,
-    placement text CHECK (placement IS NULL OR placement IN ('champion', 'first', 'second', 'third', 'custom')),
-    points numeric(8,2) NOT NULL DEFAULT 0 CHECK (points >= 0),
+    team_id uuid NOT NULL REFERENCES public.teams(id) ON DELETE CASCADE,
+    registration_date timestamptz NOT NULL DEFAULT now(),
+    status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    reviewed_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
     notes text,
-    updated_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-    updated_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (event_id, delegation_id)
+    UNIQUE (tournament_id, team_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_palaro_scores_event ON public.palaro_scores(event_id);
-CREATE INDEX IF NOT EXISTS idx_palaro_scores_delegation ON public.palaro_scores(delegation_id);
-CREATE INDEX IF NOT EXISTS idx_palaro_scores_updated_by ON public.palaro_scores(updated_by);
+CREATE INDEX IF NOT EXISTS idx_registrations_tournament ON public.tournament_registrations(tournament_id, status);
+CREATE INDEX IF NOT EXISTS idx_registrations_team ON public.tournament_registrations(team_id);
+CREATE INDEX IF NOT EXISTS idx_registrations_reviewer ON public.tournament_registrations(reviewed_by);
 
-DROP TRIGGER IF EXISTS trg_palaro_scores_updated_at ON public.palaro_scores;
-CREATE TRIGGER trg_palaro_scores_updated_at
-    BEFORE UPDATE ON public.palaro_scores
-    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+CREATE TABLE IF NOT EXISTS public.attendance (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    game_id uuid NOT NULL REFERENCES public.matches(id) ON DELETE CASCADE,
+    player_id uuid NOT NULL REFERENCES public.athletes(id) ON DELETE CASCADE,
+    team_id uuid REFERENCES public.teams(id) ON DELETE SET NULL,
+    status text NOT NULL DEFAULT 'PRESENT' CHECK (status IN ('PRESENT', 'ABSENT', 'EXCUSED')),
+    notes text,
+    recorded_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    recorded_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (game_id, player_id)
+);
 
-GRANT SELECT ON public.delegations, public.palaro_events, public.palaro_scores TO anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.delegations, public.palaro_events, public.palaro_scores TO authenticated;
+CREATE INDEX IF NOT EXISTS idx_attendance_game ON public.attendance(game_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_player ON public.attendance(player_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_team ON public.attendance(team_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_recorded_by ON public.attendance(recorded_by);
 
-ALTER TABLE public.delegations ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.palaro_events ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.palaro_scores ENABLE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS public.player_statistics (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    game_id uuid NOT NULL REFERENCES public.matches(id) ON DELETE CASCADE,
+    player_id uuid NOT NULL REFERENCES public.athletes(id) ON DELETE CASCADE,
+    team_id uuid REFERENCES public.teams(id) ON DELETE SET NULL,
+    points integer NOT NULL DEFAULT 0 CHECK (points >= 0),
+    assists integer NOT NULL DEFAULT 0 CHECK (assists >= 0),
+    fouls integer NOT NULL DEFAULT 0 CHECK (fouls >= 0),
+    minutes_played integer NOT NULL DEFAULT 0 CHECK (minutes_played >= 0),
+    extra_stats jsonb NOT NULL DEFAULT '{}'::jsonb,
+    recorded_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    recorded_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (game_id, player_id)
+);
 
-DROP POLICY IF EXISTS "delegations_read_all" ON public.delegations;
-CREATE POLICY "delegations_read_all" ON public.delegations
+CREATE INDEX IF NOT EXISTS idx_player_stats_game ON public.player_statistics(game_id);
+CREATE INDEX IF NOT EXISTS idx_player_stats_player ON public.player_statistics(player_id);
+CREATE INDEX IF NOT EXISTS idx_player_stats_team ON public.player_statistics(team_id);
+CREATE INDEX IF NOT EXISTS idx_player_stats_recorded_by ON public.player_statistics(recorded_by);
+
+CREATE TABLE IF NOT EXISTS public.activity_logs (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    actor_name text,
+    actor_role text,
+    action text NOT NULL,
+    entity_type text NOT NULL,
+    entity_id text,
+    summary text NOT NULL,
+    reason text,
+    details jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON public.activity_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_activity_logs_entity ON public.activity_logs(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_activity_logs_actor ON public.activity_logs(actor_id);
+
+GRANT SELECT ON public.event_sports, public.tournament_registrations, public.player_statistics TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.event_sports, public.tournament_registrations,
+    public.attendance, public.player_statistics, public.activity_logs TO authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+
+ALTER TABLE public.event_sports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournament_registrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.attendance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.player_statistics ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "event_sports_read_all" ON public.event_sports;
+CREATE POLICY "event_sports_read_all" ON public.event_sports
     FOR SELECT TO anon, authenticated USING (true);
-DROP POLICY IF EXISTS "delegations_admin_insert" ON public.delegations;
-CREATE POLICY "delegations_admin_insert" ON public.delegations
+DROP POLICY IF EXISTS "event_sports_admin_insert" ON public.event_sports;
+CREATE POLICY "event_sports_admin_insert" ON public.event_sports
     FOR INSERT TO authenticated WITH CHECK (private.current_user_role() = 'admin');
-DROP POLICY IF EXISTS "delegations_admin_update" ON public.delegations;
-CREATE POLICY "delegations_admin_update" ON public.delegations
+DROP POLICY IF EXISTS "event_sports_admin_delete" ON public.event_sports;
+CREATE POLICY "event_sports_admin_delete" ON public.event_sports
+    FOR DELETE TO authenticated USING (private.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS "registrations_read_all" ON public.tournament_registrations;
+CREATE POLICY "registrations_read_all" ON public.tournament_registrations
+    FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "registrations_admin_insert" ON public.tournament_registrations;
+CREATE POLICY "registrations_admin_insert" ON public.tournament_registrations
+    FOR INSERT TO authenticated WITH CHECK (private.current_user_role() = 'admin');
+DROP POLICY IF EXISTS "registrations_admin_update" ON public.tournament_registrations;
+CREATE POLICY "registrations_admin_update" ON public.tournament_registrations
     FOR UPDATE TO authenticated
     USING (private.current_user_role() = 'admin')
     WITH CHECK (private.current_user_role() = 'admin');
-DROP POLICY IF EXISTS "delegations_admin_delete" ON public.delegations;
-CREATE POLICY "delegations_admin_delete" ON public.delegations
+DROP POLICY IF EXISTS "registrations_admin_delete" ON public.tournament_registrations;
+CREATE POLICY "registrations_admin_delete" ON public.tournament_registrations
     FOR DELETE TO authenticated USING (private.current_user_role() = 'admin');
 
-DROP POLICY IF EXISTS "palaro_events_read_all" ON public.palaro_events;
-CREATE POLICY "palaro_events_read_all" ON public.palaro_events
-    FOR SELECT TO anon, authenticated USING (true);
-DROP POLICY IF EXISTS "palaro_events_admin_insert" ON public.palaro_events;
-CREATE POLICY "palaro_events_admin_insert" ON public.palaro_events
-    FOR INSERT TO authenticated WITH CHECK (private.current_user_role() = 'admin');
-DROP POLICY IF EXISTS "palaro_events_admin_update" ON public.palaro_events;
-CREATE POLICY "palaro_events_admin_update" ON public.palaro_events
-    FOR UPDATE TO authenticated
-    USING (private.current_user_role() = 'admin')
-    WITH CHECK (private.current_user_role() = 'admin');
-DROP POLICY IF EXISTS "palaro_events_admin_delete" ON public.palaro_events;
-CREATE POLICY "palaro_events_admin_delete" ON public.palaro_events
-    FOR DELETE TO authenticated USING (private.current_user_role() = 'admin');
-
-DROP POLICY IF EXISTS "palaro_scores_read_all" ON public.palaro_scores;
-CREATE POLICY "palaro_scores_read_all" ON public.palaro_scores
-    FOR SELECT TO anon, authenticated USING (true);
-DROP POLICY IF EXISTS "palaro_scores_staff_insert" ON public.palaro_scores;
-CREATE POLICY "palaro_scores_staff_insert" ON public.palaro_scores
+DROP POLICY IF EXISTS "attendance_read_authenticated" ON public.attendance;
+CREATE POLICY "attendance_read_authenticated" ON public.attendance
+    FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "attendance_staff_insert" ON public.attendance;
+CREATE POLICY "attendance_staff_insert" ON public.attendance
     FOR INSERT TO authenticated WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
-DROP POLICY IF EXISTS "palaro_scores_staff_update" ON public.palaro_scores;
-CREATE POLICY "palaro_scores_staff_update" ON public.palaro_scores
+DROP POLICY IF EXISTS "attendance_staff_update" ON public.attendance;
+CREATE POLICY "attendance_staff_update" ON public.attendance
     FOR UPDATE TO authenticated
     USING (private.current_user_role() IN ('admin', 'scorekeeper'))
     WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
-DROP POLICY IF EXISTS "palaro_scores_admin_delete" ON public.palaro_scores;
-CREATE POLICY "palaro_scores_admin_delete" ON public.palaro_scores
+DROP POLICY IF EXISTS "attendance_admin_delete" ON public.attendance;
+CREATE POLICY "attendance_admin_delete" ON public.attendance
     FOR DELETE TO authenticated USING (private.current_user_role() = 'admin');
 
-UPDATE public.tournaments
-SET name = 'ACLC Palaro 2026 Sports Festival',
-    description = 'School Palaro & multi-sport championship with Major (100/75/50/25), Minor (50/35/25/15), and Swimming (30/20/10/5) pointing.'
-WHERE id = 'a0000000-0000-4000-8000-000000000001';
+DROP POLICY IF EXISTS "player_stats_read_all" ON public.player_statistics;
+CREATE POLICY "player_stats_read_all" ON public.player_statistics
+    FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "player_stats_staff_insert" ON public.player_statistics;
+CREATE POLICY "player_stats_staff_insert" ON public.player_statistics
+    FOR INSERT TO authenticated WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
+DROP POLICY IF EXISTS "player_stats_staff_update" ON public.player_statistics;
+CREATE POLICY "player_stats_staff_update" ON public.player_statistics
+    FOR UPDATE TO authenticated
+    USING (private.current_user_role() IN ('admin', 'scorekeeper'))
+    WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper'));
+DROP POLICY IF EXISTS "player_stats_admin_delete" ON public.player_statistics;
+CREATE POLICY "player_stats_admin_delete" ON public.player_statistics
+    FOR DELETE TO authenticated USING (private.current_user_role() = 'admin');
 
-UPDATE public.sports
-SET event_tier = 'major',
-    point_scale = '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb
-WHERE slug IN ('basketball', '3x3-basketball', 'volleyball', 'sepak-takraw', 'dancesport', 'esports-mlbb', 'esports-valorant', 'esports-dota-2');
-
-UPDATE public.sports
-SET event_tier = 'swimming',
-    point_scale = '{"champion": 30, "first": 20, "second": 10, "third": 5}'::jsonb
-WHERE slug = 'swimming';
-
-INSERT INTO public.sports (id, name, slug, category, participant_type, scoring_type, min_players, max_players, divisions, rules_config, event_tier, point_scale)
-VALUES
-    ('b0000000-0000-4000-8000-000000000028', 'Pickleball', 'pickleball', 'individual_dual_combat', 'doubles', 'sets', 1, 2, '["Men''s", "Women''s", "Mixed"]'::jsonb, '{"best_of_sets": 3, "points_per_set": 11, "win_by": 2, "win_points": 2, "loss_points": 0}'::jsonb, 'minor', '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb),
-    ('b0000000-0000-4000-8000-000000000029', 'Billiards', 'billiards', 'individual_dual_combat', 'individual', 'sets', 1, 2, '["Men''s Single", "Women''s Single", "Men''s Double", "Women''s Double"]'::jsonb, '{"best_of_sets": 5, "points_per_set": 1, "win_by": 1, "win_points": 2, "loss_points": 0}'::jsonb, 'minor', '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb),
-    ('b0000000-0000-4000-8000-000000000030', 'Esports - CODM', 'esports-codm', 'mind_judged_esports', 'team', 'match_points', 5, 6, '["Open Varsity"]'::jsonb, '{"format": "series_maps", "best_of": 3, "map_label": "Map", "win_points": 3, "loss_points": 0}'::jsonb, 'major', '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb),
-    ('b0000000-0000-4000-8000-000000000031', 'Mass Dance & Hiphop', 'mass-dance-hiphop', 'mind_judged_esports', 'team', 'judged_score', 6, 30, '["Mass Dance", "HIPHOP", "Dance 3rd Kind"]'::jsonb, '{"criteria": ["Choreography", "Synchronization", "Energy & Stage Presence", "Costume & Theme"], "max_score": 25}'::jsonb, 'major', '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb),
-    ('b0000000-0000-4000-8000-000000000032', 'Laro ng Lahi & Cultural Events', 'laro-ng-lahi', 'mind_judged_esports', 'team', 'judged_score', 1, 20, '["Laro ng Lahi", "Pageant", "Vocal", "Parade & Banner"]'::jsonb, '{"criteria": ["Performance", "Teamwork", "Presentation"], "max_score": 10}'::jsonb, 'minor', '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb)
-ON CONFLICT (slug) DO UPDATE
-    SET event_tier = EXCLUDED.event_tier,
-        point_scale = EXCLUDED.point_scale,
-        divisions = EXCLUDED.divisions,
-        rules_config = EXCLUDED.rules_config;
-
-INSERT INTO public.delegations (id, tournament_id, name, short_code, color_hex, display_order)
-VALUES
-    ('d1000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'Red Phoenix', 'RPX', '#dc2626', 1),
-    ('d1000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'White Eagles', 'WEG', '#64748b', 2),
-    ('d1000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'Blackbulls', 'BBL', '#18181b', 3),
-    ('d1000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001', 'Golden Dragons', 'GDR', '#d97706', 4)
-ON CONFLICT (id) DO NOTHING;
-
-WITH raw_events (ord, tier, name, rp, we, bb, gd) AS (
-    VALUES
-        (1, 'major', 'Basketball Men & 3x3 Mens', 125, 50, 175, 150),
-        (2, 'major', 'Basketball Women', 50, 75, 25, 100),
-        (3, 'major', 'Volleyball Men', 75, 100, 25, 50),
-        (4, 'major', 'Volleyball Women', 50, 75, 25, 100),
-        (5, 'major', 'Sepak Takraw Men', 75, 100, 50, 25),
-        (6, 'major', 'Sepak Takraw Women', 25, 75, 50, 100),
-        (7, 'major', 'E-Sports - DOTA 2 Men', 100, 25, 75, 50),
-        (8, 'major', 'E-Sports - Mobile Legends Men', 25, 100, 75, 50),
-        (9, 'major', 'E-Sports - Mobile Legends Women', 100, 0, 50, 75),
-        (10, 'major', 'E-Sports - Mobile Legends Mixed', 100, 50, 75, 25),
-        (11, 'major', 'E-Sports - CODM', 100, 75, 25, 50),
-        (12, 'major', 'Mass Dance', 25, 50, 100, 75),
-        (13, 'major', 'Dance Sport Men and Women', 75, 50, 100, 0),
-        (14, 'major', 'MR. ACLC PALARO 2026', 0, 0, 175, 50),
-        (15, 'major', 'MS. ACLC PALARO 2026', 0, 50, 100, 75),
-        (16, 'major', 'HIPHOP', 100, 50, 75, 25),
-        (17, 'major', 'Dance 3rd Kind', 0, 75, 100, 50),
-        (18, 'minor', 'Badminton Men Single', 35, 50, 25, 15),
-        (19, 'minor', 'Badminton Women Single', 50, 25, 35, 15),
-        (20, 'minor', 'Badminton Men Double', 25, 50, 15, 35),
-        (21, 'minor', 'Badminton Women Double', 50, 15, 35, 25),
-        (22, 'minor', 'Table Tennis Men Single', 50, 25, 15, 35),
-        (23, 'minor', 'Table Tennis Women Single', 25, 15, 50, 35),
-        (24, 'minor', 'Table Tennis Mixed Double', 50, 15, 35, 25),
-        (25, 'minor', 'Table Tennis Men Double', 50, 15, 25, 35),
-        (26, 'minor', 'Table Tennis Women Double', 35, 15, 25, 50),
-        (27, 'minor', 'Pickleball Mens', 15, 50, 25, 35),
-        (28, 'minor', 'Pickleball Womens', 15, 50, 25, 35),
-        (29, 'minor', 'Chess Men', 15, 25, 50, 35),
-        (30, 'minor', 'Chess Women', 25, 15, 35, 50),
-        (31, 'minor', 'Billiards Men Single', 25, 50, 15, 35),
-        (32, 'minor', 'Billiards Women Single', 25, 50, 35, 15),
-        (33, 'minor', 'Billiards Men Double', 25, 0, 50, 35),
-        (34, 'minor', 'Billiards Women Double', 35, 50, 25, 15),
-        (35, 'swimming', 'Swimming - Butterfly Men 50M', 10, 5, 20, 30),
-        (36, 'swimming', 'Swimming - Butterfly Women 50M', 20, 10, 5, 30),
-        (37, 'swimming', 'Swimming - Backstroke Men 50M', 0, 0, 0, 30),
-        (38, 'swimming', 'Swimming - Backstroke Women 50M', 20, 10, 0, 30),
-        (39, 'swimming', 'Swimming - Freestyle Men 50M', 5, 20, 10, 30),
-        (40, 'swimming', 'Swimming - Freestyle Women 50M', 20, 5, 10, 30),
-        (41, 'swimming', 'Swimming - Breaststroke Men 50M', 0, 20, 0, 30),
-        (42, 'swimming', 'Swimming - Breaststroke Women 50M', 20, 0, 0, 30),
-        (43, 'minor', 'Raising of Banners', 35, 25, 15, 50),
-        (44, 'minor', 'Most Cohesive Team', 15, 35, 50, 25),
-        (45, 'minor', 'Best in Uniform', 25, 35, 50, 15),
-        (46, 'minor', 'Best in Banner Design', 25, 35, 50, 15),
-        (47, 'minor', 'Best in Cosplay', 35, 50, 25, 15),
-        (48, 'minor', 'Best in Team Parade', 10, 35, 50, 25),
-        (49, 'minor', 'Vocal Solo', 25, 15, 35, 50),
-        (50, 'minor', 'Vocal Duo', 35, 15, 25, 50),
-        (51, 'minor', 'MUSE', 25, 15, 50, 35),
-        (52, 'minor', 'LARO NG LAHI', 60, 60, 50, 30)
-),
-upserted_events AS (
-    INSERT INTO public.palaro_events (tournament_id, name, event_tier, point_scale, event_order, status)
-    SELECT
-        'a0000000-0000-4000-8000-000000000001'::uuid,
-        r.name,
-        r.tier,
-        CASE r.tier
-            WHEN 'major' THEN '{"champion": 100, "first": 75, "second": 50, "third": 25}'::jsonb
-            WHEN 'swimming' THEN '{"champion": 30, "first": 20, "second": 10, "third": 5}'::jsonb
-            ELSE '{"champion": 50, "first": 35, "second": 25, "third": 15}'::jsonb
-        END,
-        r.ord,
-        'completed'
-    FROM raw_events r
-    ON CONFLICT (tournament_id, name) DO UPDATE
-        SET event_tier = EXCLUDED.event_tier,
-            point_scale = EXCLUDED.point_scale,
-            event_order = EXCLUDED.event_order
-    RETURNING id, name, event_tier
-),
-score_rows AS (
-    SELECT e.id AS event_id, e.event_tier, 'd1000000-0000-4000-8000-000000000001'::uuid AS delegation_id, r.rp AS pts FROM upserted_events e JOIN raw_events r ON r.name = e.name
-    UNION ALL
-    SELECT e.id, e.event_tier, 'd1000000-0000-4000-8000-000000000002'::uuid, r.we FROM upserted_events e JOIN raw_events r ON r.name = e.name
-    UNION ALL
-    SELECT e.id, e.event_tier, 'd1000000-0000-4000-8000-000000000003'::uuid, r.bb FROM upserted_events e JOIN raw_events r ON r.name = e.name
-    UNION ALL
-    SELECT e.id, e.event_tier, 'd1000000-0000-4000-8000-000000000004'::uuid, r.gd FROM upserted_events e JOIN raw_events r ON r.name = e.name
-)
-INSERT INTO public.palaro_scores (event_id, delegation_id, placement, points)
-SELECT
-    s.event_id,
-    s.delegation_id,
-    CASE
-        WHEN s.pts = 0 THEN NULL
-        WHEN s.event_tier = 'major' AND s.pts = 100 THEN 'champion'
-        WHEN s.event_tier = 'major' AND s.pts = 75 THEN 'first'
-        WHEN s.event_tier = 'major' AND s.pts = 50 THEN 'second'
-        WHEN s.event_tier = 'major' AND s.pts = 25 THEN 'third'
-        WHEN s.event_tier = 'minor' AND s.pts = 50 THEN 'champion'
-        WHEN s.event_tier = 'minor' AND s.pts = 35 THEN 'first'
-        WHEN s.event_tier = 'minor' AND s.pts = 25 THEN 'second'
-        WHEN s.event_tier = 'minor' AND s.pts = 15 THEN 'third'
-        WHEN s.event_tier = 'swimming' AND s.pts = 30 THEN 'champion'
-        WHEN s.event_tier = 'swimming' AND s.pts = 20 THEN 'first'
-        WHEN s.event_tier = 'swimming' AND s.pts = 10 THEN 'second'
-        WHEN s.event_tier = 'swimming' AND s.pts = 5 THEN 'third'
-        ELSE 'custom'
-    END,
-    s.pts
-FROM score_rows s
-WHERE s.pts > 0
-ON CONFLICT (event_id, delegation_id) DO UPDATE
-    SET placement = EXCLUDED.placement,
-        points = EXCLUDED.points;
+DROP POLICY IF EXISTS "activity_logs_read_authenticated" ON public.activity_logs;
+CREATE POLICY "activity_logs_read_authenticated" ON public.activity_logs
+    FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "activity_logs_insert_authenticated" ON public.activity_logs;
+CREATE POLICY "activity_logs_insert_authenticated" ON public.activity_logs
+    FOR INSERT TO authenticated
+    WITH CHECK (private.current_user_role() IN ('admin', 'scorekeeper', 'athlete'));

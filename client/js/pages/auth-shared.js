@@ -1,5 +1,5 @@
 /**
- * Shared helpers for standalone login.html and register.html pages.
+ * Shared auth page chrome for login.html and register.html (no Demo Mode).
  */
 
 import {
@@ -30,65 +30,53 @@ export async function refreshAuthConnectionStatus() {
   if (!badgeEl || !hintEl) return;
 
   const sbReady = isSupabaseConfigured();
-  let apiText = 'Server offline';
+  let apiText = 'API Server offline';
   try {
     const res = await fetch(`${cfg.API_BASE_URL}/api/health`);
     if (res.ok) {
       const data = await res.json();
-      apiText = data.supabase_configured ? 'Server & Database Ready' : 'Server Ready';
+      apiText = data.supabase_configured ? 'PostgreSQL & API Connected' : 'API Connected';
     }
   } catch {
-    apiText = 'Server not started (Demo Mode works anytime)';
+    apiText = 'Start backend via: npm run dev';
   }
 
-  if (sbReady) {
-    badgeEl.textContent = 'Online Mode Ready';
-    badgeEl.className = 'badge badge-success';
-  } else {
-    badgeEl.textContent = 'Demo Mode Available';
-    badgeEl.className = 'badge badge-warning';
-  }
+  badgeEl.textContent = sbReady ? 'Live Connected' : 'Setup Needed';
+  badgeEl.className = sbReady ? 'badge badge-mint' : 'badge badge-warning';
   hintEl.textContent = apiText;
 }
 
 export async function initAuthPageChrome() {
-  initColorSchemeController();
+  initColorSchemeController('#auth-theme-toggle');
   initModalDismissFallback();
 
-  // Redirect signed-in real users straight to the dashboard
   const ctx = await getActiveAuthContext();
-  if (ctx.isAuthenticated && !ctx.isDemo) {
+  if (ctx.isAuthenticated) {
     window.location.replace('./dashboard.html');
     return false;
   }
 
   refreshAuthConnectionStatus();
 
-  // Password reveal buttons
   document.querySelectorAll('.toggle-password-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const input = document.getElementById(btn.dataset.target);
       if (!input) return;
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';
-      btn.setAttribute('aria-pressed', String(show));
-      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
       btn.textContent = show ? 'Hide' : 'Show';
+      btn.setAttribute('aria-pressed', String(show));
     });
   });
 
-  // Inline accessibility validation state
   document.querySelectorAll('input[data-error]').forEach((el) => {
     el.setAttribute('aria-invalid', 'false');
-    el.addEventListener('blur', () => {
-      el.setAttribute('aria-invalid', String(el.matches(':user-invalid')));
-    });
+    el.addEventListener('blur', () => el.setAttribute('aria-invalid', String(el.matches(':user-invalid'))));
     el.addEventListener('input', () => {
       if (el.validity.valid) el.setAttribute('aria-invalid', 'false');
     });
   });
 
-  // Advanced Connection Settings dialog
   const cfgDialog = document.getElementById('config-dialog');
   document.getElementById('open-config-btn')?.addEventListener('click', () => {
     const cfg = getAppConfig();
@@ -99,21 +87,22 @@ export async function initAuthPageChrome() {
   });
 
   document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
-    btn.addEventListener('click', () => document.getElementById(btn.dataset.closeDialog)?.close());
+    btn.addEventListener('click', () => {
+      document.getElementById(btn.dataset.closeDialog)?.close();
+    });
   });
 
   document.getElementById('config-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const form = e.currentTarget;
     saveRuntimeConfig({
-      SUPABASE_URL: form.supabase_url.value,
-      SUPABASE_ANON_KEY: form.supabase_anon_key.value,
-      API_BASE_URL: form.api_base_url.value,
+      SUPABASE_URL: document.getElementById('cfg-supabase-url').value,
+      SUPABASE_ANON_KEY: document.getElementById('cfg-supabase-key').value,
+      API_BASE_URL: document.getElementById('cfg-api-url').value,
     });
     resetSupabaseClientCache();
     cfgDialog?.close();
     refreshAuthConnectionStatus();
-    showAuthFeedback('Connection settings saved in browser.', 'success');
+    showAuthFeedback('Server and Supabase connection settings saved.', 'success');
   });
 
   document.getElementById('reset-config-btn')?.addEventListener('click', () => {
@@ -121,7 +110,7 @@ export async function initAuthPageChrome() {
     resetSupabaseClientCache();
     cfgDialog?.close();
     refreshAuthConnectionStatus();
-    showAuthFeedback('Reset connection settings to client/js/config.js defaults.', 'info');
+    showAuthFeedback('Restored default connection settings.', 'info');
   });
 
   return true;

@@ -108,8 +108,14 @@ class _MockQuery:
                 row.setdefault("id", str(uuid4()))
                 if self.table == "announcements":
                     row.setdefault("published_at", datetime.now(timezone.utc).isoformat())
-                if self.table == "equipment_logs":
+                if self.table in ("equipment_logs", "activity_logs"):
                     row.setdefault("created_at", datetime.now(timezone.utc).isoformat())
+                if self.table == "tournament_registrations":
+                    row.setdefault("registration_date", datetime.now(timezone.utc).isoformat())
+                if self.table in ("attendance", "player_statistics"):
+                    row.setdefault("recorded_at", datetime.now(timezone.utc).isoformat())
+                if self.table == "coaches" and not row.get("full_name"):
+                    row["full_name"] = f"{row.get('first_name', '')} {row.get('last_name', '')}".strip()
                 rows.append(row)
                 inserted.append(copy.deepcopy(row))
             return _MockResponse(inserted)
@@ -155,7 +161,11 @@ def _seed_mock_db() -> MockSupabaseDB:
 
     return MockSupabaseDB(
         {
-            "tournaments": [{"id": tourn_id, "name": "2026 Festival", "season": "2026", "start_date": "2026-12-01", "end_date": "2026-12-30", "status": "active"}],
+            "tournaments": [{"id": tourn_id, "name": "2026 Festival", "season": "2026", "start_date": "2026-12-01", "end_date": "2026-12-30", "status": "active", "included_sport_ids": [bball_id, vball_id]}],
+            "event_sports": [
+                {"id": "es1", "event_id": tourn_id, "sport_id": bball_id},
+                {"id": "es2", "event_id": tourn_id, "sport_id": vball_id},
+            ],
             "sports": [
                 {"id": bball_id, "name": "Basketball", "slug": "basketball", "category": "team_ball_net", "participant_type": "team", "scoring_type": "points", "min_players": 2, "max_players": 5, "divisions": ["Men's"], "rules_config": {"periods": 4, "allow_draw": False, "win_points": 2, "loss_points": 1}, "is_active": True},
                 {"id": vball_id, "name": "Volleyball", "slug": "volleyball", "category": "team_ball_net", "participant_type": "team", "scoring_type": "sets", "min_players": 2, "max_players": 6, "divisions": ["Women's"], "rules_config": {"best_of_sets": 5, "points_per_set": 25, "deciding_set_points": 15, "win_by": 2, "win_points": 3, "loss_points": 0}, "is_active": True},
@@ -168,9 +178,9 @@ def _seed_mock_db() -> MockSupabaseDB:
                 {"id": team2, "tournament_id": tourn_id, "sport_id": bball_id, "name": "Spartans", "short_code": "SPA", "division": "Men's", "status": "active", "coach_id": "coach-2"},
             ],
             "athletes": [
-                {"id": ath1, "full_name": "Rafael Mendoza", "jersey_number": 7, "is_eligible": True, "medical_clearance": True},
-                {"id": ath2, "full_name": "Gabriel Santos", "jersey_number": 11, "is_eligible": True, "medical_clearance": True},
-                {"id": ath3, "full_name": "Jayson Lim", "jersey_number": 23, "is_eligible": True, "medical_clearance": True},
+                {"id": ath1, "player_number": "PLR-0001", "full_name": "Rafael Mendoza", "jersey_number": 7, "gender": "Male", "status": "ACTIVE", "is_eligible": True, "medical_clearance": True},
+                {"id": ath2, "player_number": "PLR-0002", "full_name": "Gabriel Santos", "jersey_number": 11, "gender": "Male", "status": "ACTIVE", "is_eligible": True, "medical_clearance": True},
+                {"id": ath3, "player_number": "PLR-0003", "full_name": "Jayson Lim", "jersey_number": 23, "gender": "Male", "status": "ACTIVE", "is_eligible": True, "medical_clearance": True},
             ],
             "team_rosters": [
                 {"id": "r1", "team_id": team1, "athlete_id": ath1, "tournament_id": tourn_id, "sport_id": bball_id, "is_active": True},
@@ -183,24 +193,10 @@ def _seed_mock_db() -> MockSupabaseDB:
             "equipment_logs": [],
             "announcements": [],
             "profiles": [],
-            "delegations": [
-                {"id": "d1000000-0000-4000-8000-000000000001", "tournament_id": tourn_id, "name": "Red Phoenix", "short_code": "RPX", "color_hex": "#dc2626", "display_order": 1},
-                {"id": "d1000000-0000-4000-8000-000000000002", "tournament_id": tourn_id, "name": "White Eagles", "short_code": "WEG", "color_hex": "#64748b", "display_order": 2},
-                {"id": "d1000000-0000-4000-8000-000000000003", "tournament_id": tourn_id, "name": "Blackbulls", "short_code": "BBL", "color_hex": "#18181b", "display_order": 3},
-                {"id": "d1000000-0000-4000-8000-000000000004", "tournament_id": tourn_id, "name": "Golden Dragons", "short_code": "GDR", "color_hex": "#d97706", "display_order": 4},
-            ],
-            "palaro_events": [
-                {"id": "f1000000-0000-4000-8000-000000000001", "tournament_id": tourn_id, "name": "Basketball Women", "event_tier": "major", "point_scale": {"champion": 100, "first": 75, "second": 50, "third": 25}, "event_order": 1, "status": "completed"},
-                {"id": "f1000000-0000-4000-8000-000000000002", "tournament_id": tourn_id, "name": "Badminton Men Single", "event_tier": "minor", "point_scale": {"champion": 50, "first": 35, "second": 25, "third": 15}, "event_order": 2, "status": "completed"},
-                {"id": "f1000000-0000-4000-8000-000000000003", "tournament_id": tourn_id, "name": "Swimming - Butterfly Men 50M", "event_tier": "swimming", "point_scale": {"champion": 30, "first": 20, "second": 10, "third": 5}, "event_order": 3, "status": "upcoming"},
-            ],
-            "palaro_scores": [
-                {"id": "s1", "event_id": "f1000000-0000-4000-8000-000000000001", "delegation_id": "d1000000-0000-4000-8000-000000000004", "placement": "champion", "points": 100},
-                {"id": "s2", "event_id": "f1000000-0000-4000-8000-000000000001", "delegation_id": "d1000000-0000-4000-8000-000000000002", "placement": "first", "points": 75},
-                {"id": "s3", "event_id": "f1000000-0000-4000-8000-000000000001", "delegation_id": "d1000000-0000-4000-8000-000000000001", "placement": "second", "points": 50},
-                {"id": "s4", "event_id": "f1000000-0000-4000-8000-000000000001", "delegation_id": "d1000000-0000-4000-8000-000000000003", "placement": "third", "points": 25},
-                {"id": "s5", "event_id": "f1000000-0000-4000-8000-000000000002", "delegation_id": "d1000000-0000-4000-8000-000000000002", "placement": "champion", "points": 50},
-            ],
+            "tournament_registrations": [],
+            "attendance": [],
+            "player_statistics": [],
+            "activity_logs": [],
         }
     )
 
@@ -579,66 +575,252 @@ def test_leaderboard_and_athletes_rbac_endpoints():
         app.dependency_overrides.clear()
 
 
-def test_palaro_tabulation_point_system_and_csv():
+def test_manual_event_creation_with_included_sports():
     mock_db = _seed_mock_db()
-    actor = {"user": AuthUser(id="sk-1", email="sk@test.local", role="scorekeeper", full_name="Tabulator")}
+    bball_id = "b0000000-0000-4000-8000-000000000001"
+    chess_id = "b0000000-0000-4000-8000-000000000022"
+    actor = {"user": AuthUser(id="sk-1", email="sk@test.local", role="scorekeeper", full_name="Scorekeeper")}
     app.dependency_overrides[get_db] = lambda: mock_db
     app.dependency_overrides[get_current_user] = lambda: actor["user"]
 
     try:
         client = TestClient(app)
 
-        # Fetch tabulation summary (anonymous/public GET allowed)
-        res = client.get("/api/tabulation")
-        assert res.status_code == 200
-        body = res.json()
-        assert body["point_systems"]["major"]["champion"] == 100
-        assert body["point_systems"]["minor"]["champion"] == 50
-        assert body["point_systems"]["swimming"]["champion"] == 30
-        # Initially White Eagles has 75 + 50 = 125 (1st overall)
-        assert body["leaderboard"][0]["name"] == "White Eagles"
-        assert body["leaderboard"][0]["total_points"] == 125
-
-        # Scorekeeper records Swimming 50M Butterfly placements (Champion=30, 1st=20, 2nd=10, 3rd=5)
-        sw_id = "f1000000-0000-4000-8000-000000000003"
-        up = client.put(
-            f"/api/tabulation/events/{sw_id}/scores",
-            json={
-                "status": "completed",
-                "entries": [
-                    {"delegation_id": "d1000000-0000-4000-8000-000000000004", "placement": "champion"},
-                    {"delegation_id": "d1000000-0000-4000-8000-000000000003", "placement": "first"},
-                    {"delegation_id": "d1000000-0000-4000-8000-000000000001", "placement": "second"},
-                    {"delegation_id": "d1000000-0000-4000-8000-000000000002", "placement": "third"},
-                ],
-            },
-        )
-        assert up.status_code == 200
-        updated_board = {r["name"]: r for r in up.json()["leaderboard"]}
-        assert updated_board["Golden Dragons"]["total_points"] == 130  # 100 + 30
-        assert updated_board["Golden Dragons"]["swimming_points"] == 30
-        assert updated_board["White Eagles"]["total_points"] == 130  # 125 + 5
-
-        # Scorekeeper cannot create a new Palaro event (admin only -> 403)
+        # Scorekeeper cannot create an event (admin only -> 403)
         r_forbid = client.post(
-            "/api/tabulation/events",
-            json={"name": "Volleyball Mixed", "event_tier": "major"},
+            "/api/tournaments",
+            json={
+                "name": "ACLC Palaro",
+                "season": "2026",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-20",
+                "included_sport_ids": [bball_id],
+            },
         )
         assert r_forbid.status_code == 403
 
-        # Admin creates a new Palaro event with automatic minor points preset
+        # Admin manually creates an event titled "ACLC Palaro" with selected sports
         actor["user"] = AuthUser(id="admin-1", email="admin@test.local", role="admin", full_name="Admin")
-        r_new = client.post(
-            "/api/tabulation/events",
-            json={"name": "Badminton Mixed Double", "event_tier": "minor"},
+        r_ev = client.post(
+            "/api/tournaments",
+            json={
+                "name": "ACLC Palaro",
+                "season": "2026",
+                "category_name": "Campus Intramurals",
+                "format": "MIXED",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-20",
+                "included_sport_ids": [bball_id, chess_id],
+            },
         )
-        assert r_new.status_code == 201
-        assert r_new.json()["point_scale"]["champion"] == 50
+        assert r_ev.status_code == 201
+        created = r_ev.json()
+        assert created["name"] == "ACLC Palaro"
+        assert set(created["included_sport_ids"]) == {bball_id, chess_id}
+        assert len(created["included_sports"]) == 2
+        ev_id = created["id"]
 
-        # Matrix CSV export includes houses & TOTAL POINTS
-        r_csv = client.get("/api/reports/tabulation.csv")
-        assert r_csv.status_code == 200
-        assert "Red Phoenix" in r_csv.text
-        assert "TOTAL POINTS" in r_csv.text
+        # Update event included sports
+        r_patch = client.patch(f"/api/tournaments/{ev_id}", json={"included_sport_ids": [bball_id]})
+        assert r_patch.status_code == 200
+        assert r_patch.json()["included_sport_ids"] == [bball_id]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_proposal_domain_structures_and_algorithms():
+    from server.services.domain import (
+        PlayerHashMap,
+        ScheduleDraftStack,
+        SchedulePriorityQueue,
+        ScheduleQueue,
+        TeamVenueGraph,
+        TournamentBracketTree,
+        merge_sort_games,
+    )
+
+    hm = PlayerHashMap([{"id": "p1", "player_number": "PLR-0001", "full_name": "Alex"}])
+    assert hm.get_by_player_number("plr-0001")["full_name"] == "Alex"
+
+    stack = ScheduleDraftStack()
+    stack.push({"match": 1})
+    stack.push({"match": 2})
+    assert stack.pop()["match"] == 2
+    assert stack.peek()["match"] == 1
+
+    queue = ScheduleQueue([{"id": "g1"}, {"id": "g2"}])
+    assert queue.dequeue()["id"] == "g1"
+
+    m_late = {"id": "m2", "scheduled_start": "2026-12-10T14:00:00Z", "round_number": 1, "match_number": 2}
+    m_early = {"id": "m1", "scheduled_start": "2026-12-10T09:00:00Z", "round_number": 1, "match_number": 1}
+    sorted_games = merge_sort_games([m_late, m_early])
+    assert [m["id"] for m in sorted_games] == ["m1", "m2"]
+
+    pq = SchedulePriorityQueue()
+    pq.push(m_late)
+    pq.push(m_early)
+    assert [m["id"] for m in pq.pop_all_sorted()] == ["m1", "m2"]
+
+    graph = TeamVenueGraph.from_matches([{"id": "m1", "venue_id": "v1", "team_a_id": "t1", "team_b_id": "t2"}])
+    assert "t2" in graph.team_opponents["t1"]
+    assert graph.venue_matches["v1"] == ["m1"]
+
+    tree = TournamentBracketTree([
+        {"id": "sf1", "round_number": 1, "match_number": 1, "bracket_slot": "SF1"},
+        {"id": "sf2", "round_number": 1, "match_number": 2, "bracket_slot": "SF2"},
+        {"id": "fin", "round_number": 2, "match_number": 1, "bracket_slot": "FIN"},
+    ])
+    summary = tree.to_summary()
+    assert summary["total_rounds"] == 2
+    assert summary["rounds"]["2"][0]["feeds_from"] == ["sf1", "sf2"]
+
+
+def test_proposal_modules_rbac_integrity_and_exports():
+    mock_db = _seed_mock_db()
+    tourn_id = "a0000000-0000-4000-8000-000000000001"
+    bball_id = "b0000000-0000-4000-8000-000000000001"
+    venue1 = "c0000000-0000-4000-8000-000000000001"
+    team1 = "d0000000-0000-4000-8000-000000000001"
+    team2 = "d0000000-0000-4000-8000-000000000002"
+    ath1 = "e0000000-0000-4000-8000-000000000001"
+    ath3 = "e0000000-0000-4000-8000-000000000003"
+
+    actor = {"user": AuthUser(id="admin-1", email="admin@test.local", role="admin", full_name="Admin")}
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: actor["user"]
+    app.dependency_overrides[get_optional_user] = lambda: actor["user"]
+
+    try:
+        client = TestClient(app)
+
+        # 1. Athlete player_number uniqueness (409) & auto-generation
+        r_dup = client.post("/api/athletes", json={"full_name": "Dup Player", "player_number": "PLR-0001"})
+        assert r_dup.status_code == 409
+
+        r_ath4 = client.post(
+            "/api/athletes",
+            json={"full_name": "Carlo Reyes", "gender": "Male", "jersey_number": 9, "is_eligible": True, "medical_clearance": True},
+        )
+        assert r_ath4.status_code == 201
+        assert r_ath4.json()["player_number"].startswith("PLR-")
+        ath4_id = r_ath4.json()["id"]
+        client.post(f"/api/teams/{team2}/roster", json={"athlete_id": ath4_id})
+
+        # 2. Admin submits & reviews team registration; Non-admin cannot register/approve
+        actor["user"] = AuthUser(id="sk-1", email="sk@test.local", role="scorekeeper", full_name="Scorekeeper")
+        assert client.post("/api/registrations", json={"tournament_id": tourn_id, "team_id": team1}).status_code == 403
+
+        actor["user"] = AuthUser(id="admin-1", email="admin@test.local", role="admin", full_name="Admin")
+        r_reg = client.post("/api/registrations", json={"tournament_id": tourn_id, "team_id": team1, "notes": "Verified"})
+        assert r_reg.status_code == 201
+        assert r_reg.json()["status"] == "APPROVED"
+        reg_id = r_reg.json()["id"]
+
+        actor["user"] = AuthUser(id="ath-1", email="a1@test.local", role="athlete", full_name="Athlete")
+        assert client.patch(f"/api/registrations/{reg_id}", json={"status": "PENDING"}).status_code == 403
+
+        actor["user"] = AuthUser(id="admin-1", email="admin@test.local", role="admin", full_name="Admin")
+        r_approve = client.patch(f"/api/registrations/{reg_id}", json={"status": "APPROVED", "notes": "Confirmed"})
+        assert r_approve.status_code == 200
+        assert r_approve.json()["status"] == "APPROVED"
+
+        r_tourn_up = client.patch(f"/api/tournaments/{tourn_id}", json={"format": "ROUND_ROBIN", "category_name": "Senior Varsity"})
+        assert r_tourn_up.status_code == 200
+
+        # 4. Batch Match Queue scheduling
+        start = datetime.now(timezone.utc) + timedelta(days=3)
+        r_batch = client.post(
+            "/api/matches/batch",
+            json={
+                "matches": [
+                    {
+                        "tournament_id": tourn_id,
+                        "sport_id": bball_id,
+                        "venue_id": venue1,
+                        "division": "Men's",
+                        "team_a_id": team1,
+                        "team_b_id": team2,
+                        "scheduled_start": start.isoformat(),
+                        "scheduled_end": (start + timedelta(minutes=60)).isoformat(),
+                    }
+                ]
+            },
+        )
+        assert r_batch.status_code == 201
+        match_id = r_batch.json()["matches"][0]["id"]
+
+        # 5. Data Integrity Rule: Finalize score, then require correction_reason to modify completed match
+        actor["user"] = AuthUser(id="sk-1", email="sk@test.local", role="scorekeeper", full_name="Scorekeeper")
+        r_fin = client.post(
+            f"/api/matches/{match_id}/score",
+            json={"finalize": True, "payload": {"team_a_periods": [22, 24], "team_b_periods": [18, 20]}},
+        )
+        assert r_fin.status_code == 200
+        assert r_fin.json()["match"]["status"] == "completed"
+
+        r_no_reason = client.post(
+            f"/api/matches/{match_id}/score",
+            json={"finalize": True, "payload": {"team_a_periods": [23, 24], "team_b_periods": [18, 20]}},
+        )
+        assert r_no_reason.status_code == 400
+
+        r_with_reason = client.post(
+            f"/api/matches/{match_id}/score",
+            json={
+                "finalize": True,
+                "correction_reason": "Official scoresheet confirmed +1 two-point basket in Q1",
+                "payload": {"team_a_periods": [24, 24], "team_b_periods": [18, 20]},
+            },
+        )
+        assert r_with_reason.status_code == 200
+
+        # 6. Game Attendance + Player Statistics + Athlete RBAC blocks
+        r_att = client.put(
+            f"/api/attendance/game/{match_id}",
+            json={
+                "entries": [
+                    {"player_id": ath1, "team_id": team1, "status": "PRESENT", "notes": "Starter"},
+                    {"player_id": ath3, "team_id": team2, "status": "EXCUSED", "notes": "Medical"},
+                ]
+            },
+        )
+        assert r_att.status_code == 200
+        assert r_att.json()["counts"]["PRESENT"] == 1
+
+        r_stats = client.put(
+            f"/api/statistics/game/{match_id}",
+            json={
+                "entries": [
+                    {"player_id": ath1, "team_id": team1, "points": 24, "assists": 6, "fouls": 2, "minutes_played": 32},
+                ]
+            },
+        )
+        assert r_stats.status_code == 200
+
+        actor["user"] = AuthUser(id="ath-user", email="ath@test.local", role="athlete", full_name="Athlete")
+        assert client.put(f"/api/attendance/game/{match_id}", json={"entries": [{"player_id": ath1, "status": "PRESENT"}]}).status_code == 403
+        assert client.put(f"/api/statistics/game/{match_id}", json={"entries": [{"player_id": ath1, "points": 10}]}).status_code == 403
+
+        # 7. Leaderboard, History, Sorted Queue, Audit Logs & 5 new CSVs
+        r_lb = client.get("/api/statistics/leaderboard")
+        assert r_lb.status_code == 200
+        assert r_lb.json()[0]["total_points"] == 24
+
+        r_hist = client.get(f"/api/athletes/{ath1}/history")
+        assert r_hist.status_code == 200
+        assert r_hist.json()["statistics_summary"]["total_points"] == 24
+
+        r_sq = client.get("/api/schedule/sorted-queue")
+        assert r_sq.status_code == 200
+        assert r_sq.json()["total_matches"] == 1
+
+        r_audit = client.get("/api/audit-logs")
+        assert r_audit.status_code == 200
+        assert any(row["action"] == "SCORE_CORRECTED" for row in r_audit.json())
+
+        for ep in ("teams.csv", "attendance.csv", "statistics.csv", "audit.csv"):
+            r_exp = client.get(f"/api/reports/{ep}")
+            assert r_exp.status_code == 200
+            assert len(r_exp.text.strip()) > 0
     finally:
         app.dependency_overrides.clear()

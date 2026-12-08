@@ -15,18 +15,24 @@ from fastapi.responses import StreamingResponse
 if __package__ and "." in __package__:
     from ..dependencies import AuthUser, get_current_user, get_db, slugify
     from .athletes import list_athletes
+    from .attendance import list_attendance
+    from .audit import list_audit_logs
     from .matches import list_matches
     from .standings import get_sport_standings
-    from .tabulation import PALARO_POINT_SYSTEMS, build_tabulation_summary
+    from .statistics import statistics_leaderboard
+    from .teams import list_teams
 else:
     _SERVER_DIR = str(Path(__file__).resolve().parent.parent)
     if _SERVER_DIR not in sys.path:
         sys.path.insert(0, _SERVER_DIR)
     from dependencies import AuthUser, get_current_user, get_db, slugify
     from routers.athletes import list_athletes
+    from routers.attendance import list_attendance
+    from routers.audit import list_audit_logs
     from routers.matches import list_matches
     from routers.standings import get_sport_standings
-    from routers.tabulation import PALARO_POINT_SYSTEMS, build_tabulation_summary
+    from routers.statistics import statistics_leaderboard
+    from routers.teams import list_teams
 
 router = APIRouter(tags=["reports"])
 
@@ -161,27 +167,107 @@ def export_athletes_csv(
     return _csv_stream_response("athletes-roster.csv", headers, rows)
 
 
-@router.get("/api/reports/tabulation.csv")
-def export_tabulation_csv(
+@router.get("/api/reports/teams.csv")
+def export_teams_csv(
     tournament_id: Optional[UUID] = Query(None),
+    sport_id: Optional[UUID] = Query(None),
+    _user: AuthUser = Depends(get_current_user),
     db: Any = Depends(get_db),
 ) -> StreamingResponse:
-    summary = build_tabulation_summary(db, tournament_id=tournament_id)
-    delegations = summary["delegations"]
-    headers = ["Category", "Sports Event", *[d["name"] for d in delegations]]
-
-    rows: list[list[Any]] = []
-    for ev in summary["events"]:
-        tier_label = PALARO_POINT_SYSTEMS.get(ev["event_tier"], {}).get("label", ev["event_tier"]).upper()
-        scores = ev.get("scores") or {}
-        row = [
-            tier_label,
-            ev["name"],
-            *[scores.get(str(d["id"]), {}).get("points", "") or "" for d in delegations],
+    teams = list_teams(tournament_id=tournament_id, sport_id=sport_id, division=None, db=db)
+    sports_map = {str(s["id"]): s["name"] for s in (db.table("sports").select("id,name").execute().data or [])}
+    headers = ["ID", "Team Name", "Code", "Sport", "Division", "Roster Count", "Status"]
+    rows = [
+        [
+            t["id"],
+            t.get("name", ""),
+            t.get("short_code", ""),
+            sports_map.get(str(t.get("sport_id") or ""), ""),
+            t.get("division", ""),
+            t.get("roster_count", 0),
+            t.get("status", ""),
         ]
-        rows.append(row)
+        for t in teams
+    ]
+    return _csv_stream_response("teams-directory.csv", headers, rows)
 
-    by_id = {str(r["delegation_id"]): r for r in summary["leaderboard"]}
-    rows.append(["SUMMARY", "TOTAL POINTS", *[by_id.get(str(d["id"]), {}).get("total_points", 0) for d in delegations]])
-    rows.append(["SUMMARY", "OVERALL RANK", *[by_id.get(str(d["id"]), {}).get("rank", "") for d in delegations]])
-    return _csv_stream_response("palaro-overall-tabulation.csv", headers, rows)
+
+@router.get("/api/reports/attendance.csv")
+def export_attendance_csv(
+    game_id: Optional[UUID] = Query(None),
+    user: AuthUser = Depends(get_current_user),
+    db: Any = Depends(get_db),
+) -> StreamingResponse:
+    entries = list_attendance(
+        game_id=game_id,
+        player_id=None,
+        athlete_id=None,
+        team_id=None,
+        status_filter=None,
+        _user=user,
+        db=db,
+    )
+    headers = ["Game ID", "Player Number", "Player Name", "Team", "Status", "Notes", "Recorded At"]
+    rows = [
+        [
+            e.get("game_id", ""),
+            e.get("player_number", ""),
+            e.get("player_name", ""),
+            e.get("team_name", ""),
+            e.get("status", ""),
+            e.get("notes") or "",
+            e.get("recorded_at") or "",
+        ]
+        for e in entries
+    ]
+    return _csv_stream_response("game-attendance.csv", headers, rows)
+
+
+@router.get("/api/reports/statistics.csv")
+def export_statistics_csv(
+    sport_id: Optional[UUID] = Query(None),
+    _user: AuthUser = Depends(get_current_user),
+    db: Any = Depends(get_db),
+) -> StreamingResponse:
+    leaders = statistics_leaderboard(sport_id=sport_id, db=db)
+    headers = ["Rank", "Player Number", "Player Name", "Team", "GP", "Points", "Assists", "Fouls", "Minutes", "PPG", "APG"]
+    rows = [
+        [
+            r.get("rank", ""),
+            r.get("player_number", ""),
+            r.get("player_name", ""),
+            r.get("team_name", ""),
+            r.get("games_played", 0),
+            r.get("total_points", 0),
+            r.get("total_assists", 0),
+            r.get("total_fouls", 0),
+            r.get("total_minutes", 0),
+            r.get("ppg", 0),
+            r.get("apg", 0),
+        ]
+        for r in leaders
+    ]
+    return _csv_stream_response("player-statistics-leaderboard.csv", headers, rows)
+
+
+@router.get("/api/reports/audit.csv")
+def export_audit_csv(
+    user: AuthUser = Depends(get_current_user),
+    db: Any = Depends(get_db),
+) -> StreamingResponse:
+    logs = list_audit_logs(entity_type=None, action=None, limit=500, _user=user, db=db)
+    headers = ["Timestamp", "Actor", "Role", "Action", "Entity Type", "Entity ID", "Summary", "Reason"]
+    rows = [
+        [
+            l.get("created_at", ""),
+            l.get("actor_name", ""),
+            l.get("actor_role", ""),
+            l.get("action", ""),
+            l.get("entity_type", ""),
+            l.get("entity_id", ""),
+            l.get("summary", ""),
+            l.get("reason") or "",
+        ]
+        for l in logs
+    ]
+    return _csv_stream_response("activity-audit-log.csv", headers, rows)
