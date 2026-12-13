@@ -42,6 +42,7 @@ export function AthletesPage() {
   const { notify } = useToast();
   const qc = useQueryClient();
   const canEdit = hasRole('super_admin', 'sports_coordinator');
+  const isSuperAdmin = hasRole('super_admin');
 
   const [statusFilter, setStatusFilter] = useState('');
   const [sportFilter, setSportFilter] = useState('');
@@ -113,14 +114,14 @@ export function AthletesPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/athletes/${id}`),
+    mutationFn: (id: string) => api.delete(`/api/athletes/${id}${isSuperAdmin ? '?permanent=true' : ''}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['athletes'] });
       qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      notify('Athlete archived', 'Record moved to archive cleanly.');
+      notify(isSuperAdmin ? 'Athlete deleted cleanly' : 'Athlete archived', isSuperAdmin ? undefined : 'Record moved to archive cleanly.');
       setDeleteTarget(null);
     },
-    onError: (err) => notify('Archive failed', err instanceof Error ? err.message : 'Failed', 'error'),
+    onError: (err) => notify('Delete / Archive failed', err instanceof Error ? err.message : 'Failed', 'error'),
   });
 
   const openCreate = () => {

@@ -144,13 +144,20 @@ coachesRouter.delete(
     const db = req.db!;
     const { data: current } = await db.from('coaches').select('*').eq('id', req.params.id).single();
     if (!current) throw new AppError(404, 'Coach not found.');
-    const { error } = await db.from('coaches').update({ is_archived: true }).eq('id', req.params.id);
-    if (error) throw error;
+    const hardDelete = req.query.permanent === 'true' && req.user!.role === 'super_admin';
+    if (hardDelete) {
+      await db.from('team_coaches').delete().eq('coach_id', req.params.id);
+      const { error } = await db.from('coaches').delete().eq('id', req.params.id);
+      if (error) throw error;
+    } else {
+      const { error } = await db.from('coaches').update({ is_archived: true }).eq('id', req.params.id);
+      if (error) throw error;
+    }
     await writeAuditLog({
       db,
       user: req.user,
       moduleName: 'coaches',
-      actionType: 'ARCHIVE',
+      actionType: hardDelete ? 'DELETE' : 'ARCHIVE',
       entityTable: 'coaches',
       entityId: current.id,
       summary: `Archived coach ${current.full_name}`,

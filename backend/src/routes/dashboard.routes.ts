@@ -24,7 +24,7 @@ dashboardRouter.get(
       { data: equipmentRows },
       { data: auditRows },
     ] = await Promise.all([
-      db.from('athletes').select('id,status,is_archived,created_at').eq('is_archived', false),
+      db.from('athletes').select('id,status,primary_sport_id,is_archived,created_at').eq('is_archived', false),
       db.from('teams').select('id,name,sport_id,status,is_archived').eq('is_archived', false),
       db.from('coaches').select('id,status,is_archived').eq('is_archived', false),
       db.from('sports').select('id,name,category,is_archived').eq('is_archived', false),
@@ -81,12 +81,34 @@ dashboardRouter.get(
     );
 
     // Chart datasets derived strictly from DB rows
-    const teamsBySportMap = new Map<string, number>();
+    const teamsBySportMap = new Map<string, { teams: number; athletes: number }>();
+    for (const sp of sports || []) {
+      teamsBySportMap.set(sp.name, { teams: 0, athletes: 0 });
+    }
     for (const t of teams || []) {
       const spName = sportById[t.sport_id]?.name || 'General';
-      teamsBySportMap.set(spName, (teamsBySportMap.get(spName) || 0) + 1);
+      const entry = teamsBySportMap.get(spName) || { teams: 0, athletes: 0 };
+      entry.teams += 1;
+      teamsBySportMap.set(spName, entry);
     }
-    const teamsBySportChart = [...teamsBySportMap.entries()].map(([name, count]) => ({ name, teams: count }));
+    for (const a of athletes || []) {
+      const spName = a.primary_sport_id ? sportById[a.primary_sport_id]?.name || 'Unassigned' : 'Unassigned';
+      const entry = teamsBySportMap.get(spName) || { teams: 0, athletes: 0 };
+      entry.athletes += 1;
+      teamsBySportMap.set(spName, entry);
+    }
+    const teamsBySportChart = [...teamsBySportMap.entries()].map(([name, counts]) => ({
+      name,
+      teams: counts.teams,
+      athletes: counts.athletes,
+    }));
+
+    const athletesByStatusMap = new Map<string, number>();
+    for (const a of athletes || []) {
+      const key = String(a.status || 'ACTIVE').toUpperCase();
+      athletesByStatusMap.set(key, (athletesByStatusMap.get(key) || 0) + 1);
+    }
+    const athletesByStatusChart = [...athletesByStatusMap.entries()].map(([status, count]) => ({ status, count }));
 
     const matchesByStatusMap = new Map<string, number>();
     for (const m of allMatches) {
@@ -108,6 +130,31 @@ dashboardRouter.get(
       trendMap.set(key, entry);
     }
     const activityTrendChart = [...trendMap.values()].sort((a, b) => a.month.localeCompare(b.month));
+
+    const borrowedEq = Math.max(0, eqSummary.total - eqSummary.available - eqSummary.damaged - eqSummary.missing);
+    const equipmentBreakdownChart = [
+      { status: 'Available', units: eqSummary.available },
+      { status: 'Borrowed', units: borrowedEq },
+      { status: 'Damaged', units: eqSummary.damaged },
+      { status: 'Missing', units: eqSummary.missing },
+    ];
+
+    const entityOverviewChart = [
+      { name: 'Athletes', count: (athletes || []).length },
+      { name: 'Teams', count: (teams || []).length },
+      { name: 'Coaches', count: (coaches || []).length },
+      { name: 'Sports', count: (sports || []).length },
+      { name: 'Events', count: (events || []).length },
+      { name: 'Tournaments', count: (tournaments || []).length },
+      { name: 'Matches', count: allMatches.length },
+    ];
+
+    const attendanceBreakdownChart = [
+      { name: 'Present', value: attCounts.present },
+      { name: 'Late', value: attCounts.late },
+      { name: 'Excused', value: attCounts.excused },
+      { name: 'Absent', value: attCounts.absent },
+    ].filter((x) => x.value > 0);
 
     res.json({
       kpis: {
@@ -139,9 +186,13 @@ dashboardRouter.get(
       upcomingTournaments: (tournaments || []).slice(0, 6),
       recentActivities: auditRows || [],
       charts: {
+        entityOverview: entityOverviewChart,
         teamsBySport: teamsBySportChart,
         matchesByStatus: matchesStatusChart,
         activityTrend: activityTrendChart,
+        attendanceBreakdown: attendanceBreakdownChart,
+        equipmentBreakdown: equipmentBreakdownChart,
+        athletesByStatus: athletesByStatusChart,
       },
     });
   })

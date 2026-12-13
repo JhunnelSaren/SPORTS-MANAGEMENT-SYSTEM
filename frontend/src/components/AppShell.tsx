@@ -87,7 +87,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Game Schedules',
     group: 'Competition',
     icon: CalendarDays,
-    roles: ['super_admin', 'sports_coordinator', 'coach'],
+    roles: ['super_admin', 'sports_coordinator', 'coach', 'student_athlete', 'referee', 'equipment_manager', 'medical_staff'],
   },
   {
     to: '/results',
@@ -136,14 +136,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Announcements',
     group: 'Operations',
     icon: Megaphone,
-    roles: ['super_admin', 'sports_coordinator', 'coach', 'equipment_manager', 'medical_staff'],
+    roles: ['super_admin', 'sports_coordinator', 'coach', 'student_athlete', 'referee', 'equipment_manager', 'medical_staff'],
   },
   {
     to: '/notifications',
     label: 'Notifications',
     group: 'Operations',
     icon: Bell,
-    roles: ['super_admin', 'sports_coordinator', 'coach', 'equipment_manager', 'medical_staff'],
   },
   {
     to: '/reports',

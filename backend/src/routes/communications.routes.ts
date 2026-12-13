@@ -95,8 +95,15 @@ communicationsRouter.delete(
   requireAuth,
   requireRoles('super_admin', 'sports_coordinator'),
   asyncHandler(async (req, res) => {
-    const { error } = await req.db!.from('announcements').update({ is_archived: true }).eq('id', req.params.id);
-    if (error) throw error;
+    const db = req.db!;
+    if (req.query.permanent === 'true' && req.user!.role === 'super_admin') {
+      await db.from('notifications').delete().eq('announcement_id', req.params.id);
+      const { error } = await db.from('announcements').delete().eq('id', req.params.id);
+      if (error) throw error;
+    } else {
+      const { error } = await db.from('announcements').update({ is_archived: true }).eq('id', req.params.id);
+      if (error) throw error;
+    }
     res.status(204).send();
   })
 );

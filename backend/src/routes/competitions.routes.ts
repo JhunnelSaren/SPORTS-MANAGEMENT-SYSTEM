@@ -45,6 +45,50 @@ competitionsRouter.post(
   })
 );
 
+competitionsRouter.patch(
+  '/academic-years/:id',
+  requireAuth,
+  requireRoles('super_admin', 'sports_coordinator'),
+  asyncHandler(async (req, res) => {
+    const db = req.db!;
+    const { name, semester, start_date, end_date, is_current } = req.body as Record<string, unknown>;
+    if (is_current === true) {
+      await db.from('academic_years').update({ is_current: false }).neq('id', req.params.id);
+    }
+    const patch: Record<string, unknown> = {};
+    if (name !== undefined) patch.name = String(name).trim();
+    if (semester !== undefined) patch.semester = String(semester).trim();
+    if (start_date !== undefined) patch.start_date = String(start_date);
+    if (end_date !== undefined) patch.end_date = String(end_date);
+    if (is_current !== undefined) patch.is_current = Boolean(is_current);
+    const { data, error } = await db.from('academic_years').update(patch).eq('id', req.params.id).select().single();
+    if (error) throw error;
+    res.json(data);
+  })
+);
+
+competitionsRouter.delete(
+  '/academic-years/:id',
+  requireAuth,
+  requireRoles('super_admin'),
+  asyncHandler(async (req, res) => {
+    const db = req.db!;
+    if (req.query.permanent === 'true') {
+      const { error } = await db.from('academic_years').delete().eq('id', req.params.id);
+      if (error) {
+        if (error.code === '23503') {
+          throw new AppError(409, 'Academic year is referenced by events or settings. Archive it instead or update references first.');
+        }
+        throw error;
+      }
+    } else {
+      const { error } = await db.from('academic_years').update({ is_archived: true, is_current: false }).eq('id', req.params.id);
+      if (error) throw error;
+    }
+    res.status(204).send();
+  })
+);
+
 /* ==================== EVENTS ==================== */
 competitionsRouter.get(
   '/events',

@@ -12,6 +12,13 @@ import {
 import { overlaps } from '../src/services/conflictService.js';
 import { computeUpdatedStock } from '../src/services/equipmentService.js';
 import { normalizeRole } from '../src/types/auth.js';
+import {
+  clearanceCreateSchema,
+  maintenanceCreateSchema,
+  performanceCreateSchema,
+  reservationCreateSchema,
+  systemSettingsUpdateSchema,
+} from '../src/validators/schemas.js';
 
 const app = createApp();
 
@@ -113,6 +120,49 @@ describe('SC-SMS Unit Logic', () => {
       overlaps('2026-12-20T09:00:00Z', '2026-12-20T10:00:00Z', '2026-12-20T10:00:00Z', '2026-12-20T11:00:00Z')
     ).toBe(false);
   });
+
+  it('validates editable branding, facility reservations, maintenance, clearance & performance Zod schemas', () => {
+    const branding = systemSettingsUpdateSchema.parse({
+      school_name: 'ACLC College Sports',
+      system_name: 'SMS',
+      dashboard_header_label: 'SMS',
+      login_heading: 'WELCOME',
+      login_description: 'Sign in with school account',
+      login_logo_url: 'https://example.com/logo.png',
+    });
+    expect(branding.dashboard_header_label).toBe('SMS');
+
+    const resv = reservationCreateSchema.parse({
+      venue_id: '11111111-1111-1111-1111-111111111111',
+      title: 'Varsity Scrimmage',
+      start_time: '2026-12-20T09:00:00Z',
+      end_time: '2026-12-20T10:30:00Z',
+    });
+    expect(resv.purpose).toBe('Practice');
+
+    const maint = maintenanceCreateSchema.parse({
+      venue_id: '11111111-1111-1111-1111-111111111111',
+      title: 'Court Polish',
+      scheduled_start: '2026-12-21T08:00:00Z',
+      scheduled_end: '2026-12-21T12:00:00Z',
+    });
+    expect(maint.status).toBe('scheduled');
+
+    const clr = clearanceCreateSchema.parse({
+      athlete_id: '22222222-2222-2222-2222-222222222222',
+      assessment_date: '2026-12-14',
+      return_to_play_status: 'cleared',
+    });
+    expect(clr.return_to_play_status).toBe('cleared');
+
+    const perf = performanceCreateSchema.parse({
+      athlete_id: '22222222-2222-2222-2222-222222222222',
+      recorded_date: '2026-12-14',
+      overall_rating: 9.2,
+      stats: [{ stat_key: 'points', stat_label: 'Points', stat_value: 24, unit: 'pts' }],
+    });
+    expect(perf.stats).toHaveLength(1);
+  });
 });
 
 describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
@@ -179,9 +229,9 @@ describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
     expect(admAlias.body.email).toBe('jhunnelsaren10@gmail.com');
   });
 
-  it('returns canonical role, active academic year setting, and live dashboard telemetry', async () => {
+  it('returns canonical role, active academic year setting, and live dashboard telemetry', async (ctx) => {
     const token = tokens.sports_coordinator;
-    if (!token) return;
+    if (!token) return ctx.skip();
 
     const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
     expect(me.status).toBe(200);
@@ -196,11 +246,17 @@ describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
     expect(dash.status).toBe(200);
     expect(dash.body.kpis).toBeDefined();
     expect(typeof dash.body.kpis.totalTeams).toBe('number');
+    expect(Array.isArray(dash.body.charts.entityOverview)).toBe(true);
     expect(Array.isArray(dash.body.charts.teamsBySport)).toBe(true);
+    expect(Array.isArray(dash.body.charts.matchesByStatus)).toBe(true);
+    expect(Array.isArray(dash.body.charts.activityTrend)).toBe(true);
+    expect(Array.isArray(dash.body.charts.attendanceBreakdown)).toBe(true);
+    expect(Array.isArray(dash.body.charts.equipmentBreakdown)).toBe(true);
+    expect(Array.isArray(dash.body.charts.athletesByStatus)).toBe(true);
   });
 
-  it('enforces strict 7-role RBAC across API & RLS layers especially isolating Medical Records', async () => {
-    if (!tokens.sports_coordinator || !tokens.medical_staff || !tokens.coach) return;
+  it('enforces strict 7-role RBAC across API & RLS layers especially isolating Medical Records', async (ctx) => {
+    if (!tokens.sports_coordinator || !tokens.medical_staff || !tokens.coach) return ctx.skip();
 
     const medRes = await request(app).get('/api/medical/injuries').set('Authorization', `Bearer ${tokens.medical_staff}`);
     expect(medRes.status).toBe(200);
@@ -243,8 +299,10 @@ describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
     }
   });
 
-  it('executes full live Coordinator CRUD, Event Workspace, Team Logos, Scorekeeper Team Points & Quick Scoring, Self Profile & cleans up', async () => {
-    if (!tokens.sports_coordinator || !tokens.medical_staff || !tokens.equipment_manager || !tokens.referee) return;
+  it('executes full live Coordinator CRUD, Event Workspace, Team Logos, Scorekeeper Team Points & Quick Scoring, Self Profile & cleans up', async (ctx) => {
+    if (!tokens.sports_coordinator || !tokens.medical_staff || !tokens.equipment_manager || !tokens.referee) {
+      return ctx.skip();
+    }
 
     const coordDb = getScopedSupabase(tokens.sports_coordinator);
     const medDb = getScopedSupabase(tokens.medical_staff);
@@ -595,8 +653,8 @@ describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
     }
   }, 35000);
 
-  it('allows any authenticated user role to view and update profile photo via GET/PUT /api/auth/profile and restores cleanly', async () => {
-    if (!isSupabaseConfigured() || !tokens.referee || !tokens.coach) return;
+  it('allows any authenticated user role to view and update profile photo via GET/PUT /api/auth/profile and restores cleanly', async (ctx) => {
+    if (!isSupabaseConfigured() || !tokens.referee || !tokens.coach) return ctx.skip();
 
     const testAvatarUrl = 'https://znmttolxnbmujftedhqy.supabase.co/storage/v1/object/public/sports-media/avatars/test-avatar.png';
     const refBefore = await request(app).get('/api/auth/profile').set('Authorization', `Bearer ${tokens.referee}`);
@@ -626,4 +684,56 @@ describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
         .send({ full_name: prevName, avatar_url: prevAvatar });
     }
   }, 15000);
+
+  it('allows athletes, referees, equipment & medical staff to view schedules cleanly and masks official PII, plus tests category & official update/delete CRUD', async (ctx) => {
+    if (!isSupabaseConfigured() || !tokens.student_athlete || !tokens.equipment_manager || !tokens.sports_coordinator) {
+      return ctx.skip();
+    }
+
+    for (const viewerRole of ['student_athlete', 'referee', 'equipment_manager', 'medical_staff'] as const) {
+      if (!tokens[viewerRole]) continue;
+      const g = await request(app).get('/api/schedules').set('Authorization', `Bearer ${tokens[viewerRole]}`);
+      expect(g.status).toBe(200);
+      expect(Array.isArray(g.body)).toBe(true);
+      const t = await request(app).get('/api/training-sessions').set('Authorization', `Bearer ${tokens[viewerRole]}`);
+      expect(t.status).toBe(200);
+      const o = await request(app).get('/api/officials').set('Authorization', `Bearer ${tokens[viewerRole]}`);
+      expect(o.status).toBe(200);
+      for (const row of o.body as Array<{ email: string | null; phone: string | null }>) {
+        expect(row.email).toBeNull();
+        expect(row.phone).toBeNull();
+      }
+    }
+
+    // Verify Equipment Category Create -> Update -> Delete CRUD + clean teardown
+    const catName = `AuditCat-${Date.now()}`;
+    let catId: string | null = null;
+    try {
+      const catAdd = await request(app)
+        .post('/api/equipment/categories')
+        .set('Authorization', `Bearer ${tokens.equipment_manager}`)
+        .send({ name: catName, description: 'Temp category' });
+      expect(catAdd.status).toBe(201);
+      catId = catAdd.body.id;
+
+      const catPatch = await request(app)
+        .patch(`/api/equipment/categories/${catId}`)
+        .set('Authorization', `Bearer ${tokens.equipment_manager}`)
+        .send({ name: `${catName}-Updated` });
+      expect(catPatch.status).toBe(200);
+      expect(catPatch.body.name).toBe(`${catName}-Updated`);
+
+      const catDel = await request(app)
+        .delete(`/api/equipment/categories/${catId}`)
+        .set('Authorization', `Bearer ${tokens.equipment_manager}`);
+      expect(catDel.status).toBe(204);
+      catId = null;
+    } finally {
+      if (catId) {
+        await request(app)
+          .delete(`/api/equipment/categories/${catId}`)
+          .set('Authorization', `Bearer ${tokens.equipment_manager}`);
+      }
+    }
+  }, 20000);
 });

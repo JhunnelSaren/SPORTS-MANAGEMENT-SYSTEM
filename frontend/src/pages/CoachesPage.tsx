@@ -34,6 +34,7 @@ export function CoachesPage() {
   const { notify } = useToast();
   const qc = useQueryClient();
   const canEdit = hasRole('super_admin', 'sports_coordinator');
+  const isSuperAdmin = hasRole('super_admin');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CoachWithRelations | null>(null);
@@ -84,13 +85,13 @@ export function CoachesPage() {
   });
 
   const archiveMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/coaches/${id}`),
+    mutationFn: (id: string) => api.delete(`/api/coaches/${id}${isSuperAdmin ? '?permanent=true' : ''}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['coaches'] });
-      notify('Coach archived');
+      notify(isSuperAdmin ? 'Coach deleted permanently' : 'Coach archived');
       setDeleteTarget(null);
     },
-    onError: (err) => notify('Archive failed', err instanceof Error ? err.message : 'Failed', 'error'),
+    onError: (err) => notify('Delete / Archive failed', err instanceof Error ? err.message : 'Failed', 'error'),
   });
 
   const unassignMutation = useMutation({

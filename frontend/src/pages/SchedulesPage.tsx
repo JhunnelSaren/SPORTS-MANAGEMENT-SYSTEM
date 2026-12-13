@@ -71,6 +71,8 @@ export function SchedulesPage() {
   const qc = useQueryClient();
   const canScheduleGames = hasRole('super_admin', 'sports_coordinator');
   const canCreateTraining = hasRole('super_admin', 'sports_coordinator', 'coach');
+  const canViewOfficials = hasRole('super_admin', 'sports_coordinator', 'referee');
+  const isSuperAdmin = hasRole('super_admin');
 
   const [tab, setTab] = useState<'games' | 'calendar' | 'training' | 'officials'>('games');
   const [matchModal, setMatchModal] = useState(false);
@@ -78,6 +80,7 @@ export function SchedulesPage() {
   const [trainingModal, setTrainingModal] = useState(false);
   const [editingTraining, setEditingTraining] = useState<TrainingSession | null>(null);
   const [officialModal, setOfficialModal] = useState(false);
+  const [editingOfficial, setEditingOfficial] = useState<Official | null>(null);
 
   const [cancelMatchTarget, setCancelMatchTarget] = useState<ScheduleRow | null>(null);
   const [deleteMatchTarget, setDeleteMatchTarget] = useState<ScheduleRow | null>(null);
@@ -130,17 +133,32 @@ export function SchedulesPage() {
   const { data: tournaments = [] } = useQuery({
     queryKey: ['tournaments'],
     queryFn: () => api.get<Array<{ id: string; name: string }>>('/api/tournaments'),
+    enabled: canScheduleGames,
   });
-  const { data: sports = [] } = useQuery({ queryKey: ['sports'], queryFn: () => api.get<Sport[]>('/api/sports') });
-  const { data: teams = [] } = useQuery({ queryKey: ['teams'], queryFn: () => api.get<Team[]>('/api/teams') });
-  const { data: coaches = [] } = useQuery({ queryKey: ['coaches'], queryFn: () => api.get<Coach[]>('/api/coaches') });
+  const { data: sports = [] } = useQuery({
+    queryKey: ['sports'],
+    queryFn: () => api.get<Sport[]>('/api/sports'),
+    enabled: canScheduleGames,
+  });
+  const { data: teams = [] } = useQuery({
+    queryKey: ['teams'],
+    queryFn: () => api.get<Team[]>('/api/teams'),
+    enabled: canScheduleGames || canCreateTraining,
+  });
+  const { data: coaches = [] } = useQuery({
+    queryKey: ['coaches'],
+    queryFn: () => api.get<Coach[]>('/api/coaches'),
+    enabled: canScheduleGames || canCreateTraining,
+  });
   const { data: officials = [], isLoading: loadingOfficials } = useQuery({
     queryKey: ['officials'],
     queryFn: () => api.get<Official[]>('/api/officials'),
+    enabled: canViewOfficials,
   });
   const { data: facData } = useQuery({
     queryKey: ['facilities'],
     queryFn: () => api.get<{ venues: Venue[] }>('/api/facilities'),
+    enabled: canScheduleGames || canCreateTraining,
   });
   const venues = facData?.venues || [];
 
@@ -236,27 +254,31 @@ export function SchedulesPage() {
   });
 
   const deleteTraining = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/training-sessions/${id}`),
+    mutationFn: (id: string) => api.delete(`/api/training-sessions/${id}${isSuperAdmin ? '?permanent=true' : ''}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['training-sessions'] });
-      notify('Training session archived');
+      notify(isSuperAdmin ? 'Training session deleted' : 'Training session archived');
       setArchiveTrainingTarget(null);
     },
   });
 
   const saveOfficial = useMutation({
-    mutationFn: () => api.post('/api/officials', officialForm),
+    mutationFn: () => {
+      if (editingOfficial) return api.patch(`/api/officials/${editingOfficial.id}`, officialForm);
+      return api.post('/api/officials', officialForm);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['officials'] });
-      notify('Sports official registered');
+      notify(editingOfficial ? 'Sports official updated' : 'Sports official registered');
       setOfficialModal(false);
+      setEditingOfficial(null);
       setOfficialForm({ full_name: '', email: '', phone: '', license_number: '', certification_level: 'Regional' });
     },
     onError: (err) => notify('Official error', err instanceof Error ? err.message : 'Failed', 'error'),
   });
 
   const archiveOfficial = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/officials/${id}`),
+    mutationFn: (id: string) => api.delete(`/api/officials/${id}${isSuperAdmin ? '?permanent=true' : ''}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['officials'] });
       notify('Official archived');
@@ -448,9 +470,29 @@ export function SchedulesPage() {
       header: 'Actions',
       render: (o) =>
         canScheduleGames ? (
-          <Button variant="ghost" size="icon" onClick={() => setArchiveOfficialTarget(o)} aria-label={`Archive ${o.full_name}`}>
-            <Trash2 className="h-4 w-4 text-red-600" />
-          </Button>
+          <div className="flex gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => {
+                setEditingOfficial(o);
+                setOfficialForm({
+                  full_name: o.full_name,
+                  email: o.email || '',
+                  phone: o.phone || '',
+                  license_number: o.license_number || '',
+                  certification_level: o.certification_level || 'Regional',
+                });
+                setOfficialModal(true);
+              }}
+              aria-label={`Edit ${o.full_name}`}
+            >
+              <Pencil className="h-4 w-4 text-sports" />
+            </Button>
+            <Button variant="ghost" size="icon" onClick={() => setArchiveOfficialTarget(o)} aria-label={`Delete ${o.full_name}`}>
+              <Trash2 className="h-4 w-4 text-red-600" />
+            </Button>
+          </div>
         ) : null,
     },
   ];
@@ -463,7 +505,14 @@ export function SchedulesPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {canScheduleGames ? (
-              <Button variant="outline" onClick={() => setOfficialModal(true)}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setEditingOfficial(null);
+                  setOfficialForm({ full_name: '', email: '', phone: '', license_number: '', certification_level: 'Regional' });
+                  setOfficialModal(true);
+                }}
+              >
                 <ShieldCheck className="h-4 w-4" />
                 Add Official
               </Button>
@@ -514,7 +563,7 @@ export function SchedulesPage() {
           { key: 'games', label: 'Match Schedules', icon: Users },
           { key: 'calendar', label: 'Calendar Agenda', icon: CalIcon },
           { key: 'training', label: 'Training Sessions', icon: Dumbbell },
-          { key: 'officials', label: `Officials (${officials.length})`, icon: ShieldCheck },
+          ...(canViewOfficials ? [{ key: 'officials', label: `Officials (${officials.length})`, icon: ShieldCheck }] : []),
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.key;
@@ -702,7 +751,15 @@ export function SchedulesPage() {
         </form>
       </ModalDialog>
 
-      <ModalDialog open={officialModal} onOpenChange={setOfficialModal} title="Register Sports Official / Referee" maxWidthClass="w-[92vw] max-w-md">
+      <ModalDialog
+        open={officialModal}
+        onOpenChange={(v) => {
+          setOfficialModal(v);
+          if (!v) setEditingOfficial(null);
+        }}
+        title={editingOfficial ? 'Edit Sports Official / Referee' : 'Register Sports Official / Referee'}
+        maxWidthClass="w-[92vw] max-w-md"
+      >
         <form onSubmit={(e) => { e.preventDefault(); saveOfficial.mutate(); }} className="space-y-4">
           <FormField id="of-name" label="Official Full Name" required>
             <Input id="of-name" required value={officialForm.full_name} onChange={(e) => setOfficialForm({ ...officialForm, full_name: e.target.value })} />
@@ -730,7 +787,9 @@ export function SchedulesPage() {
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setOfficialModal(false)}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={saveOfficial.isPending}>Register Official</Button>
+            <Button type="submit" variant="primary" disabled={saveOfficial.isPending}>
+              {editingOfficial ? 'Save Changes' : 'Register Official'}
+            </Button>
           </div>
         </form>
       </ModalDialog>

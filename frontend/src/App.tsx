@@ -100,12 +100,36 @@ export function App() {
                     </RequireRole>
                   }
                 />
-                <Route path="/events" element={<EventsPage />} />
-                <Route path="/tournaments" element={<EventsPage />} />
+                <Route
+                  path="/events"
+                  element={
+                    <RequireRole allowed={['super_admin', 'sports_coordinator', 'coach', 'student_athlete', 'referee']}>
+                      <EventsPage />
+                    </RequireRole>
+                  }
+                />
+                <Route
+                  path="/tournaments"
+                  element={
+                    <RequireRole allowed={['super_admin', 'sports_coordinator', 'coach', 'student_athlete', 'referee']}>
+                      <EventsPage />
+                    </RequireRole>
+                  }
+                />
                 <Route
                   path="/schedules"
                   element={
-                    <RequireRole allowed={['super_admin', 'sports_coordinator', 'coach']}>
+                    <RequireRole
+                      allowed={[
+                        'super_admin',
+                        'sports_coordinator',
+                        'coach',
+                        'student_athlete',
+                        'referee',
+                        'equipment_manager',
+                        'medical_staff',
+                      ]}
+                    >
                       <SchedulesPage />
                     </RequireRole>
                   }
@@ -166,6 +190,8 @@ export function App() {
                         'super_admin',
                         'sports_coordinator',
                         'coach',
+                        'student_athlete',
+                        'referee',
                         'equipment_manager',
                         'medical_staff',
                       ]}

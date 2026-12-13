@@ -72,8 +72,19 @@ facilitiesRouter.delete(
   requireAuth,
   requireRoles('super_admin', 'sports_coordinator'),
   asyncHandler(async (req, res) => {
-    const { error } = await req.db!.from('venues').update({ is_archived: true }).eq('id', req.params.id);
-    if (error) throw error;
+    const db = req.db!;
+    if (req.query.permanent === 'true' && req.user!.role === 'super_admin') {
+      const { error } = await db.from('venues').delete().eq('id', req.params.id);
+      if (error) {
+        if (error.code === '23503') {
+          throw new AppError(409, 'Venue is referenced by matches, trainings, or bookings. Archive it instead or clear references first.');
+        }
+        throw error;
+      }
+    } else {
+      const { error } = await db.from('venues').update({ is_archived: true }).eq('id', req.params.id);
+      if (error) throw error;
+    }
     res.status(204).send();
   })
 );
@@ -125,15 +136,56 @@ facilitiesRouter.patch(
   requireAuth,
   requireRoles('super_admin', 'sports_coordinator', 'coach'),
   asyncHandler(async (req, res) => {
-    const { status } = req.body as { status?: string };
-    const { data, error } = await req.db!
+    const db = req.db!;
+    const { data: current } = await db.from('facility_reservations').select('*').eq('id', req.params.id).single();
+    if (!current) throw new AppError(404, 'Reservation not found.');
+
+    const parsed = reservationCreateSchema
+      .partial()
+      .parse({
+        ...req.body,
+        team_id: req.body.team_id === '' ? null : req.body.team_id,
+      });
+    const nextStatus = (req.body.status as string | undefined) ?? current.status;
+    const nextStart = parsed.start_time ?? current.start_time;
+    const nextEnd = parsed.end_time ?? current.end_time;
+    const nextVenue = parsed.venue_id ?? current.venue_id;
+
+    if (nextStatus !== 'cancelled' && (parsed.start_time || parsed.end_time || parsed.venue_id)) {
+      if (new Date(nextEnd) <= new Date(nextStart)) {
+        throw new AppError(400, 'end_time must be after start_time.');
+      }
+      const conflicts = await checkScheduleConflicts({
+        db,
+        venueId: nextVenue,
+        startIso: nextStart,
+        endIso: nextEnd,
+        excludeReservationId: current.id,
+      });
+      if (conflicts.length > 0) {
+        throw new AppError(409, conflicts[0].reason, conflicts);
+      }
+    }
+
+    const { data, error } = await db
       .from('facility_reservations')
-      .update({ status })
+      .update({ ...parsed, status: nextStatus })
       .eq('id', req.params.id)
       .select()
       .single();
     if (error) throw error;
     res.json(data);
+  })
+);
+
+facilitiesRouter.delete(
+  '/reservations/:id',
+  requireAuth,
+  requireRoles('super_admin', 'sports_coordinator'),
+  asyncHandler(async (req, res) => {
+    const { error } = await req.db!.from('facility_reservations').delete().eq('id', req.params.id);
+    if (error) throw error;
+    res.status(204).send();
   })
 );
 
@@ -167,22 +219,42 @@ facilitiesRouter.patch(
   requireAuth,
   requireRoles('super_admin', 'sports_coordinator', 'equipment_manager'),
   asyncHandler(async (req, res) => {
-    const { status } = req.body as { status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled' };
     const db = req.db!;
+    const parsed = maintenanceCreateSchema.partial().parse(req.body);
+    if (parsed.scheduled_start && parsed.scheduled_end && new Date(parsed.scheduled_end) <= new Date(parsed.scheduled_start)) {
+      throw new AppError(400, 'scheduled_end must be after scheduled_start.');
+    }
     const { data, error } = await db
       .from('facility_maintenance')
-      .update({ status })
+      .update(parsed)
       .eq('id', req.params.id)
       .select()
       .single();
     if (error) throw error;
-    if (data?.venue_id) {
-      if (status === 'in_progress') {
+    if (data?.venue_id && parsed.status) {
+      if (parsed.status === 'in_progress') {
         await db.from('venues').update({ status: 'maintenance' }).eq('id', data.venue_id);
-      } else if (status === 'completed' || status === 'cancelled') {
+      } else if (parsed.status === 'completed' || parsed.status === 'cancelled') {
         await db.from('venues').update({ status: 'available' }).eq('id', data.venue_id);
       }
     }
     res.json(data);
+  })
+);
+
+facilitiesRouter.delete(
+  '/maintenance/:id',
+  requireAuth,
+  requireRoles('super_admin', 'sports_coordinator'),
+  asyncHandler(async (req, res) => {
+    const db = req.db!;
+    const { data: current } = await db.from('facility_maintenance').select('id,venue_id,status').eq('id', req.params.id).maybeSingle();
+    if (!current) throw new AppError(404, 'Maintenance record not found.');
+    const { error } = await db.from('facility_maintenance').delete().eq('id', req.params.id);
+    if (error) throw error;
+    if (current.venue_id && current.status === 'in_progress') {
+      await db.from('venues').update({ status: 'available' }).eq('id', current.venue_id);
+    }
+    res.status(204).send();
   })
 );

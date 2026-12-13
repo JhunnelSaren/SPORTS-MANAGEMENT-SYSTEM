@@ -83,10 +83,51 @@ performanceRouter.post(
   })
 );
 
-performanceRouter.delete(
+performanceRouter.patch(
   '/:id',
   requireAuth,
   requireRoles('super_admin', 'sports_coordinator', 'coach'),
+  asyncHandler(async (req, res) => {
+    const parsed = performanceCreateSchema.partial().parse(req.body);
+    const db = req.db!;
+    const { data: current } = await db.from('performance_records').select('*').eq('id', req.params.id).single();
+    if (!current) throw new AppError(404, 'Performance record not found.');
+
+    const { stats, ...fields } = parsed;
+    if (Object.keys(fields).length > 0) {
+      const { error } = await db.from('performance_records').update(fields).eq('id', req.params.id);
+      if (error) throw error;
+    }
+
+    if (Array.isArray(stats)) {
+      await db.from('performance_statistics').delete().eq('record_id', req.params.id);
+      if (stats.length > 0) {
+        const { error: statErr } = await db.from('performance_statistics').insert(
+          stats.map((s) => ({
+            record_id: req.params.id,
+            stat_key: s.stat_key,
+            stat_label: s.stat_label,
+            stat_value: s.stat_value,
+            unit: s.unit || '',
+          }))
+        );
+        if (statErr) throw statErr;
+      }
+    }
+
+    const { data: full } = await db
+      .from('performance_records')
+      .select('*, performance_statistics(*), athletes(id,full_name,student_id_number), sports(id,name,stat_schema), teams(id,name)')
+      .eq('id', req.params.id)
+      .single();
+    res.json(full);
+  })
+);
+
+performanceRouter.delete(
+  '/:id',
+  requireAuth,
+  requireRoles('super_admin', 'sports_coordinator'),
   asyncHandler(async (req, res) => {
     const { error } = await req.db!.from('performance_records').delete().eq('id', req.params.id);
     if (error) throw error;
@@ -135,10 +176,34 @@ performanceRouter.post(
   })
 );
 
-performanceRouter.delete(
+performanceRouter.patch(
   '/achievements/:id',
   requireAuth,
   requireRoles('super_admin', 'sports_coordinator', 'coach'),
+  asyncHandler(async (req, res) => {
+    const { athlete_id, tournament_id, title, category, award_date, description } = req.body;
+    const patch: Record<string, unknown> = {};
+    if (athlete_id !== undefined) patch.athlete_id = athlete_id;
+    if (tournament_id !== undefined) patch.tournament_id = tournament_id || null;
+    if (title !== undefined) patch.title = title;
+    if (category !== undefined) patch.category = category;
+    if (award_date !== undefined) patch.award_date = award_date;
+    if (description !== undefined) patch.description = description || null;
+    const { data, error } = await req.db!
+      .from('athlete_achievements')
+      .update(patch)
+      .eq('id', req.params.id)
+      .select()
+      .single();
+    if (error) throw error;
+    res.json(data);
+  })
+);
+
+performanceRouter.delete(
+  '/achievements/:id',
+  requireAuth,
+  requireRoles('super_admin', 'sports_coordinator'),
   asyncHandler(async (req, res) => {
     const { error } = await req.db!.from('athlete_achievements').delete().eq('id', req.params.id);
     if (error) throw error;

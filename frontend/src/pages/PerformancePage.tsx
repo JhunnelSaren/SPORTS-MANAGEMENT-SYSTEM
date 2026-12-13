@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Award, Plus, Trash2 } from 'lucide-react';
+import { Activity, Award, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { DataTable, type ColumnDef } from '@/components/DataTable';
 import { PageHeader } from '@/components/PageHeader';
@@ -26,6 +26,7 @@ interface PerfStat {
 interface PerfRecord {
   id: string;
   athlete_id: string;
+  team_id?: string | null;
   sport_id: string | null;
   recorded_date: string;
   overall_rating: number | null;
@@ -35,16 +36,31 @@ interface PerfRecord {
   performance_statistics: PerfStat[];
 }
 
+interface AchievementRow {
+  id: string;
+  athlete_id?: string;
+  tournament_id?: string | null;
+  title: string;
+  category: string;
+  award_date: string;
+  description?: string | null;
+  athletes?: { full_name: string } | null;
+}
+
 export function PerformancePage() {
   const { hasRole } = useAuth();
   const { notify } = useToast();
   const qc = useQueryClient();
   const canEdit = hasRole('super_admin', 'sports_coordinator', 'coach');
+  const canDelete = hasRole('super_admin', 'sports_coordinator');
 
   const [athleteFilter, setAthleteFilter] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingPerf, setEditingPerf] = useState<PerfRecord | null>(null);
   const [achModal, setAchModal] = useState(false);
+  const [editingAch, setEditingAch] = useState<AchievementRow | null>(null);
   const [deletePerfTarget, setDeletePerfTarget] = useState<PerfRecord | null>(null);
+  const [deleteAchTarget, setDeleteAchTarget] = useState<AchievementRow | null>(null);
 
   const [form, setForm] = useState({
     athlete_id: '',
@@ -78,16 +94,7 @@ export function PerformancePage() {
   });
   const { data: achievements = [] } = useQuery({
     queryKey: ['achievements'],
-    queryFn: () =>
-      api.get<
-        Array<{
-          id: string;
-          title: string;
-          category: string;
-          award_date: string;
-          athletes?: { full_name: string } | null;
-        }>
-      >('/api/performance/achievements'),
+    queryFn: () => api.get<AchievementRow[]>('/api/performance/achievements'),
   });
 
   const selectedSport = useMemo(
@@ -114,7 +121,7 @@ export function PerformancePage() {
         stat_value: Number(statValues[s.key] || 0),
         unit: s.unit || '',
       }));
-      return api.post('/api/performance', {
+      const payload = {
         athlete_id: form.athlete_id,
         team_id: form.team_id || null,
         sport_id: form.sport_id || selectedSport?.id || null,
@@ -122,26 +129,33 @@ export function PerformancePage() {
         overall_rating: form.overall_rating ? Number(form.overall_rating) : null,
         notes: form.notes || null,
         stats,
-      });
+      };
+      if (editingPerf) return api.patch(`/api/performance/${editingPerf.id}`, payload);
+      return api.post('/api/performance', payload);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['performance'] });
-      notify('Performance record logged cleanly');
+      notify(editingPerf ? 'Performance record updated' : 'Performance record logged cleanly');
       setModalOpen(false);
+      setEditingPerf(null);
     },
     onError: (err) => notify('Save failed', err instanceof Error ? err.message : 'Unable to save stats', 'error'),
   });
 
   const saveAchievement = useMutation({
-    mutationFn: () =>
-      api.post('/api/performance/achievements', {
+    mutationFn: () => {
+      const payload = {
         ...achForm,
         tournament_id: achForm.tournament_id || null,
-      }),
+      };
+      if (editingAch) return api.patch(`/api/performance/achievements/${editingAch.id}`, payload);
+      return api.post('/api/performance/achievements', payload);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['achievements'] });
-      notify('Athlete achievement recorded');
+      notify(editingAch ? 'Achievement updated' : 'Athlete achievement recorded');
       setAchModal(false);
+      setEditingAch(null);
     },
     onError: (err) => notify('Save failed', err instanceof Error ? err.message : 'Failed', 'error'),
   });
@@ -151,7 +165,9 @@ export function PerformancePage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['achievements'] });
       notify('Achievement deleted');
+      setDeleteAchTarget(null);
     },
+    onError: (err) => notify('Delete failed', err instanceof Error ? err.message : 'Failed', 'error'),
   });
 
   const deleteMutation = useMutation({
@@ -200,9 +216,37 @@ export function PerformancePage() {
       header: 'Actions',
       render: (r) =>
         canEdit ? (
-          <Button variant="ghost" size="icon" onClick={() => setDeletePerfTarget(r)} aria-label="Delete record">
-            <Trash2 className="h-4 w-4 text-red-600" />
-          </Button>
+          <div className="flex gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => {
+                setEditingPerf(r);
+                setForm({
+                  athlete_id: r.athlete_id,
+                  team_id: r.team_id || '',
+                  sport_id: r.sport_id || '',
+                  recorded_date: r.recorded_date,
+                  overall_rating: r.overall_rating !== null ? String(r.overall_rating) : '',
+                  notes: r.notes || '',
+                });
+                const initialStats: Record<string, string> = {};
+                for (const st of r.performance_statistics || []) {
+                  initialStats[st.stat_key] = String(st.stat_value);
+                }
+                setStatValues(initialStats);
+                setModalOpen(true);
+              }}
+              aria-label="Edit record"
+            >
+              <Pencil className="h-4 w-4 text-sports" />
+            </Button>
+            {canDelete ? (
+              <Button variant="ghost" size="icon" onClick={() => setDeletePerfTarget(r)} aria-label="Delete record">
+                <Trash2 className="h-4 w-4 text-red-600" />
+              </Button>
+            ) : null}
+          </div>
         ) : null,
     },
   ];
@@ -218,6 +262,7 @@ export function PerformancePage() {
               <Button
                 variant="outline"
                 onClick={() => {
+                  setEditingAch(null);
                   setAchForm({
                     athlete_id: athletes[0]?.id || '',
                     tournament_id: tournaments[0]?.id || '',
@@ -235,6 +280,7 @@ export function PerformancePage() {
               <Button
                 variant="primary"
                 onClick={() => {
+                  setEditingPerf(null);
                   setForm({
                     athlete_id: athletes[0]?.id || '',
                     team_id: teams[0]?.id || '',
@@ -301,9 +347,32 @@ export function PerformancePage() {
                     </p>
                   </div>
                   {canEdit ? (
-                    <Button variant="ghost" size="icon" onClick={() => deleteAchievement.mutate(a.id)} aria-label="Delete achievement">
-                      <Trash2 className="h-3.5 w-3.5 text-red-600" />
-                    </Button>
+                    <div className="flex gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => {
+                          setEditingAch(a);
+                          setAchForm({
+                            athlete_id: a.athlete_id || athletes[0]?.id || '',
+                            tournament_id: a.tournament_id || '',
+                            title: a.title,
+                            category: a.category,
+                            award_date: a.award_date,
+                            description: a.description || '',
+                          });
+                          setAchModal(true);
+                        }}
+                        aria-label="Edit achievement"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-sports" />
+                      </Button>
+                      {canDelete ? (
+                        <Button variant="ghost" size="icon" onClick={() => setDeleteAchTarget(a)} aria-label="Delete achievement">
+                          <Trash2 className="h-3.5 w-3.5 text-red-600" />
+                        </Button>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
               ))
@@ -335,7 +404,14 @@ export function PerformancePage() {
         }
       />
 
-      <ModalDialog open={modalOpen} onOpenChange={setModalOpen} title="Record Athlete Performance">
+      <ModalDialog
+        open={modalOpen}
+        onOpenChange={(v) => {
+          setModalOpen(v);
+          if (!v) setEditingPerf(null);
+        }}
+        title={editingPerf ? 'Edit Performance Record' : 'Record Athlete Performance'}
+      >
         <form onSubmit={(e) => { e.preventDefault(); saveMutation.mutate(); }} className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
             <FormField id="pf-ath" label="Student-Athlete" required>
@@ -392,7 +468,14 @@ export function PerformancePage() {
         </form>
       </ModalDialog>
 
-      <ModalDialog open={achModal} onOpenChange={setAchModal} title="Log Athlete Achievement / Award">
+      <ModalDialog
+        open={achModal}
+        onOpenChange={(v) => {
+          setAchModal(v);
+          if (!v) setEditingAch(null);
+        }}
+        title={editingAch ? 'Edit Athlete Achievement' : 'Log Athlete Achievement / Award'}
+      >
         <form onSubmit={(e) => { e.preventDefault(); saveAchievement.mutate(); }} className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
             <FormField id="ach-ath" label="Student-Athlete" required>
@@ -438,6 +521,18 @@ export function PerformancePage() {
         loading={deleteMutation.isPending}
         onConfirm={() => {
           if (deletePerfTarget) deleteMutation.mutate(deletePerfTarget.id);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteAchTarget)}
+        onOpenChange={(v) => !v && setDeleteAchTarget(null)}
+        title="Delete Achievement"
+        message={`Permanently delete achievement "${deleteAchTarget?.title}"?`}
+        confirmLabel="Delete"
+        loading={deleteAchievement.isPending}
+        onConfirm={() => {
+          if (deleteAchTarget) deleteAchievement.mutate(deleteAchTarget.id);
         }}
       />
     </div>

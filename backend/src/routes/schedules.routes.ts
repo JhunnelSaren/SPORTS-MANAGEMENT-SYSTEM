@@ -18,7 +18,11 @@ schedulesRouter.get(
       .eq('is_archived', false)
       .order('full_name');
     if (error) throw error;
-    res.json(data || []);
+    const isStaff = ['super_admin', 'sports_coordinator'].includes(req.user!.role);
+    const sanitized = (data || []).map((o) =>
+      isStaff ? o : { ...o, email: null, phone: null }
+    );
+    res.json(sanitized);
   })
 );
 
@@ -49,13 +53,43 @@ schedulesRouter.post(
   })
 );
 
+schedulesRouter.patch(
+  '/officials/:id',
+  requireAuth,
+  requireRoles('super_admin', 'sports_coordinator'),
+  asyncHandler(async (req, res) => {
+    const { full_name, email, phone, license_number, specialization_sport_id, certification_level } = req.body;
+    const patch: Record<string, unknown> = {};
+    if (full_name !== undefined) {
+      if (String(full_name).trim().length < 2) throw new AppError(400, 'Official full_name is required.');
+      patch.full_name = String(full_name).trim();
+    }
+    if (email !== undefined) patch.email = email || null;
+    if (phone !== undefined) patch.phone = phone || null;
+    if (license_number !== undefined) patch.license_number = license_number || null;
+    if (specialization_sport_id !== undefined) patch.specialization_sport_id = specialization_sport_id || null;
+    if (certification_level !== undefined) patch.certification_level = certification_level || 'Regional';
+
+    const { data, error } = await req.db!.from('officials').update(patch).eq('id', req.params.id).select().single();
+    if (error) throw error;
+    res.json(data);
+  })
+);
+
 schedulesRouter.delete(
   '/officials/:id',
   requireAuth,
   requireRoles('super_admin', 'sports_coordinator'),
   asyncHandler(async (req, res) => {
-    const { error } = await req.db!.from('officials').update({ is_archived: true }).eq('id', req.params.id);
-    if (error) throw error;
+    const db = req.db!;
+    if (req.query.permanent === 'true' && req.user!.role === 'super_admin') {
+      await db.from('match_officials').delete().eq('official_id', req.params.id);
+      const { error } = await db.from('officials').delete().eq('id', req.params.id);
+      if (error) throw error;
+    } else {
+      const { error } = await db.from('officials').update({ is_archived: true }).eq('id', req.params.id);
+      if (error) throw error;
+    }
     res.status(204).send();
   })
 );
@@ -421,8 +455,15 @@ schedulesRouter.delete(
   requireAuth,
   requireRoles('super_admin', 'sports_coordinator', 'coach'),
   asyncHandler(async (req, res) => {
-    const { error } = await req.db!.from('training_sessions').update({ is_archived: true }).eq('id', req.params.id);
-    if (error) throw error;
+    const db = req.db!;
+    if (req.query.permanent === 'true' && req.user!.role === 'super_admin') {
+      await db.from('attendance').delete().eq('training_session_id', req.params.id);
+      const { error } = await db.from('training_sessions').delete().eq('id', req.params.id);
+      if (error) throw error;
+    } else {
+      const { error } = await db.from('training_sessions').update({ is_archived: true }).eq('id', req.params.id);
+      if (error) throw error;
+    }
     res.status(204).send();
   })
 );

@@ -49,9 +49,12 @@ export function EquipmentPage() {
   const [itemModal, setItemModal] = useState(false);
   const [editing, setEditing] = useState<EquipmentItem | null>(null);
   const [catModal, setCatModal] = useState(false);
+  const [editingCat, setEditingCat] = useState<{ id: string; name: string; description?: string | null } | null>(null);
+  const [deleteCatTarget, setDeleteCatTarget] = useState<{ id: string; name: string } | null>(null);
   const [catForm, setCatForm] = useState({ name: '', description: '' });
   const [txItem, setTxItem] = useState<EquipmentItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EquipmentItem | null>(null);
+  const isSuperAdmin = hasRole('super_admin');
 
   const [itemForm, setItemForm] = useState({
     name: '',
@@ -77,10 +80,14 @@ export function EquipmentPage() {
   });
   const { data: categories = [] } = useQuery({
     queryKey: ['equipment-categories'],
-    queryFn: () => api.get<Array<{ id: string; name: string }>>('/api/equipment/categories'),
+    queryFn: () => api.get<Array<{ id: string; name: string; description?: string | null }>>('/api/equipment/categories'),
   });
   const { data: teams = [] } = useQuery({ queryKey: ['teams'], queryFn: () => api.get<Team[]>('/api/teams') });
-  const { data: coaches = [] } = useQuery({ queryKey: ['coaches'], queryFn: () => api.get<Coach[]>('/api/coaches') });
+  const { data: coaches = [] } = useQuery({
+    queryKey: ['coaches'],
+    queryFn: () => api.get<Coach[]>('/api/coaches'),
+    enabled: hasRole('super_admin', 'sports_coordinator', 'coach'),
+  });
 
   const saveItem = useMutation({
     mutationFn: () => {
@@ -102,15 +109,29 @@ export function EquipmentPage() {
     onError: (err) => notify('Error', err instanceof Error ? err.message : 'Unable to save equipment', 'error'),
   });
 
-  const createCategory = useMutation({
-    mutationFn: () => api.post('/api/equipment/categories', catForm),
+  const saveCategory = useMutation({
+    mutationFn: () => {
+      if (editingCat) return api.patch(`/api/equipment/categories/${editingCat.id}`, catForm);
+      return api.post('/api/equipment/categories', catForm);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['equipment-categories'] });
-      notify('Equipment category added');
+      notify(editingCat ? 'Equipment category updated' : 'Equipment category added');
       setCatModal(false);
+      setEditingCat(null);
       setCatForm({ name: '', description: '' });
     },
-    onError: (err) => notify('Category error', err instanceof Error ? err.message : 'Unable to add', 'error'),
+    onError: (err) => notify('Category error', err instanceof Error ? err.message : 'Unable to save category', 'error'),
+  });
+
+  const deleteCategory = useMutation({
+    mutationFn: (id: string) => api.delete(`/api/equipment/categories/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['equipment-categories'] });
+      notify('Equipment category deleted');
+      setDeleteCatTarget(null);
+    },
+    onError: (err) => notify('Delete blocked', err instanceof Error ? err.message : 'Unable to delete category', 'error'),
   });
 
   const recordTx = useMutation({
@@ -132,14 +153,14 @@ export function EquipmentPage() {
   });
 
   const archiveItem = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/equipment/${id}`),
+    mutationFn: (id: string) => api.delete(`/api/equipment/${id}${isSuperAdmin ? '?permanent=true' : ''}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['equipment'] });
       qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      notify('Equipment item archived');
+      notify(isSuperAdmin ? 'Equipment removed cleanly' : 'Equipment item archived');
       setDeleteTarget(null);
     },
-    onError: (err) => notify('Archive failed', err instanceof Error ? err.message : 'Failed', 'error'),
+    onError: (err) => notify('Delete / Archive note', err instanceof Error ? err.message : 'Failed', 'error'),
   });
 
   const items = data?.items || [];
@@ -241,7 +262,14 @@ export function EquipmentPage() {
         actions={
           canManage ? (
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setCatModal(true)}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setEditingCat(null);
+                  setCatForm({ name: '', description: '' });
+                  setCatModal(true);
+                }}
+              >
                 <Tag className="h-4 w-4" />
                 Add Category
               </Button>
@@ -269,6 +297,49 @@ export function EquipmentPage() {
       />
 
       <DataTable caption="Sports equipment inventory" rows={items} columns={cols} rowKey={(i) => i.id} loading={isLoading} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Equipment Categories ({categories.length})</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          {categories.length === 0 ? (
+            <p className="text-xs text-slate-500">No categories yet.</p>
+          ) : (
+            categories.map((c) => (
+              <div key={c.id} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">
+                <span className="font-semibold text-navy">{c.name}</span>
+                {canManage ? (
+                  <>
+                    <button
+                      type="button"
+                      className="text-sports hover:opacity-80 ml-1"
+                      aria-label={`Edit ${c.name}`}
+                      onClick={() => {
+                        setEditingCat(c);
+                        setCatForm({ name: c.name, description: c.description || '' });
+                        setCatModal(true);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    {hasRole('super_admin', 'equipment_manager') ? (
+                      <button
+                        type="button"
+                        className="text-red-600 hover:opacity-80"
+                        aria-label={`Delete ${c.name}`}
+                        onClick={() => setDeleteCatTarget(c)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -369,8 +440,16 @@ export function EquipmentPage() {
         </form>
       </ModalDialog>
 
-      <ModalDialog open={catModal} onOpenChange={setCatModal} title="Add Equipment Category" maxWidthClass="w-[92vw] max-w-md">
-        <form onSubmit={(e) => { e.preventDefault(); createCategory.mutate(); }} className="space-y-4">
+      <ModalDialog
+        open={catModal}
+        onOpenChange={(v) => {
+          setCatModal(v);
+          if (!v) setEditingCat(null);
+        }}
+        title={editingCat ? 'Edit Equipment Category' : 'Add Equipment Category'}
+        maxWidthClass="w-[92vw] max-w-md"
+      >
+        <form onSubmit={(e) => { e.preventDefault(); saveCategory.mutate(); }} className="space-y-4">
           <FormField id="cat-name" label="Category Name" required>
             <Input id="cat-name" required value={catForm.name} onChange={(e) => setCatForm({ ...catForm, name: e.target.value })} placeholder="e.g. Training Cones & Ladders" />
           </FormField>
@@ -379,7 +458,9 @@ export function EquipmentPage() {
           </FormField>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setCatModal(false)}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={createCategory.isPending}>Save Category</Button>
+            <Button type="submit" variant="primary" disabled={saveCategory.isPending}>
+              {editingCat ? 'Save Category' : 'Add Category'}
+            </Button>
           </div>
         </form>
       </ModalDialog>
@@ -467,12 +548,24 @@ export function EquipmentPage() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(v) => !v && setDeleteTarget(null)}
-        title="Archive Equipment Item"
-        message={`Archive "${deleteTarget?.name}"? Existing transaction ledger history remains preserved.`}
-        confirmLabel="Archive Item"
+        title={isSuperAdmin ? 'Delete Equipment Item' : 'Archive Equipment Item'}
+        message={`${isSuperAdmin ? 'Delete' : 'Archive'} "${deleteTarget?.name}"?`}
+        confirmLabel={isSuperAdmin ? 'Delete Item' : 'Archive Item'}
         loading={archiveItem.isPending}
         onConfirm={() => {
           if (deleteTarget) archiveItem.mutate(deleteTarget.id);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteCatTarget)}
+        onOpenChange={(v) => !v && setDeleteCatTarget(null)}
+        title="Delete Equipment Category"
+        message={`Permanently delete category "${deleteCatTarget?.name}"?`}
+        confirmLabel="Delete Category"
+        loading={deleteCategory.isPending}
+        onConfirm={() => {
+          if (deleteCatTarget) deleteCategory.mutate(deleteCatTarget.id);
         }}
       />
     </div>

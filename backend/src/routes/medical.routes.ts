@@ -116,6 +116,45 @@ medicalRouter.post(
   })
 );
 
+medicalRouter.patch(
+  '/clearances/:id',
+  asyncHandler(async (req, res) => {
+    const parsed = clearanceCreateSchema.partial().parse(req.body);
+    const db = req.db!;
+    const { data: current } = await db.from('medical_clearances').select('*').eq('id', req.params.id).single();
+    if (!current) throw new AppError(404, 'Clearance record not found.');
+
+    const { data, error } = await db
+      .from('medical_clearances')
+      .update(parsed)
+      .eq('id', req.params.id)
+      .select('*, athletes(id,full_name,student_id_number,medical_clearance)')
+      .single();
+    if (error) throw error;
+
+    const rtp = parsed.return_to_play_status || current.return_to_play_status;
+    const isCleared = rtp === 'cleared';
+    const nextAthleteStatus = rtp === 'not_cleared' ? 'INJURED' : 'ACTIVE';
+    await db
+      .from('athletes')
+      .update({ medical_clearance: isCleared, is_eligible: isCleared, status: nextAthleteStatus })
+      .eq('id', data.athlete_id);
+
+    res.json(data);
+  })
+);
+
+medicalRouter.delete(
+  '/clearances/:id',
+  asyncHandler(async (req, res) => {
+    const { data: cur } = await req.db!.from('medical_clearances').select('id').eq('id', req.params.id).maybeSingle();
+    if (!cur) throw new AppError(404, 'Clearance record not found.');
+    const { error } = await req.db!.from('medical_clearances').delete().eq('id', req.params.id);
+    if (error) throw error;
+    res.status(204).send();
+  })
+);
+
 medicalRouter.delete(
   '/injuries/:id',
   asyncHandler(async (req, res) => {

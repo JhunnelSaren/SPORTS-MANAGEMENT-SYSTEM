@@ -28,6 +28,7 @@ interface InjuryRow {
 interface ClearanceRow {
   id: string;
   athlete_id: string;
+  injury_record_id?: string | null;
   assessment_date: string;
   return_to_play_status: string;
   valid_until: string | null;
@@ -43,6 +44,8 @@ export function MedicalPage() {
   const [editingInjury, setEditingInjury] = useState<InjuryRow | null>(null);
   const [deleteInjuryTarget, setDeleteInjuryTarget] = useState<InjuryRow | null>(null);
   const [clrModal, setClrModal] = useState(false);
+  const [editingClearance, setEditingClearance] = useState<ClearanceRow | null>(null);
+  const [deleteClearanceTarget, setDeleteClearanceTarget] = useState<ClearanceRow | null>(null);
 
   const [injForm, setInjForm] = useState({
     athlete_id: '',
@@ -99,20 +102,34 @@ export function MedicalPage() {
   });
 
   const saveClearance = useMutation({
-    mutationFn: () =>
-      api.post('/api/medical/clearances', {
+    mutationFn: () => {
+      const payload = {
         ...clrForm,
         injury_record_id: clrForm.injury_record_id || null,
         valid_until: clrForm.valid_until || null,
-      }),
+      };
+      if (editingClearance) return api.patch(`/api/medical/clearances/${editingClearance.id}`, payload);
+      return api.post('/api/medical/clearances', payload);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['medical-clearances'] });
       qc.invalidateQueries({ queryKey: ['medical-injuries'] });
       qc.invalidateQueries({ queryKey: ['athletes'] });
-      notify('Return-to-play clearance updated');
+      notify(editingClearance ? 'Medical clearance updated' : 'Return-to-play clearance issued');
       setClrModal(false);
+      setEditingClearance(null);
     },
     onError: (err) => notify('Clearance failed', err instanceof Error ? err.message : 'Unable to save assessment', 'error'),
+  });
+
+  const deleteClearance = useMutation({
+    mutationFn: (id: string) => api.delete(`/api/medical/clearances/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['medical-clearances'] });
+      notify('Clearance assessment deleted');
+      setDeleteClearanceTarget(null);
+    },
+    onError: (err) => notify('Delete failed', err instanceof Error ? err.message : 'Failed', 'error'),
   });
 
   const injCols: ColumnDef<InjuryRow>[] = [
@@ -188,6 +205,41 @@ export function MedicalPage() {
     },
     { key: 'valid_until', header: 'Valid Until', render: (r) => <span className="text-xs">{formatDateOnly(r.valid_until)}</span> },
     { key: 'physician_notes', header: 'Clinical Notes', render: (r) => <span className="text-xs text-slate-600">{r.physician_notes || '—'}</span> },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (r) => (
+        <div className="flex gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => {
+              setEditingClearance(r);
+              setClrForm({
+                athlete_id: r.athlete_id,
+                injury_record_id: r.injury_record_id || '',
+                assessment_date: r.assessment_date,
+                return_to_play_status: r.return_to_play_status,
+                valid_until: r.valid_until || '',
+                physician_notes: r.physician_notes || '',
+              });
+              setClrModal(true);
+            }}
+            aria-label={`Edit clearance for ${r.athletes?.full_name || 'athlete'}`}
+          >
+            <Pencil className="h-4 w-4 text-sports" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setDeleteClearanceTarget(r)}
+            aria-label={`Delete clearance for ${r.athletes?.full_name || 'athlete'}`}
+          >
+            <Trash2 className="h-4 w-4 text-red-600" />
+          </Button>
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -200,6 +252,7 @@ export function MedicalPage() {
             <Button
               variant="outline"
               onClick={() => {
+                setEditingClearance(null);
                 setClrForm({
                   athlete_id: athletes[0]?.id || '',
                   injury_record_id: '',
@@ -326,11 +379,18 @@ export function MedicalPage() {
         </form>
       </ModalDialog>
 
-      <ModalDialog open={clrModal} onOpenChange={setClrModal} title="Medical Clearance Assessment">
+      <ModalDialog
+        open={clrModal}
+        onOpenChange={(v) => {
+          setClrModal(v);
+          if (!v) setEditingClearance(null);
+        }}
+        title={editingClearance ? 'Edit Medical Clearance Assessment' : 'Medical Clearance Assessment'}
+      >
         <form onSubmit={(e) => { e.preventDefault(); saveClearance.mutate(); }} className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
             <FormField id="clr-ath" label="Student-Athlete" required>
-              <Select id="clr-ath" required value={clrForm.athlete_id} onChange={(e) => setClrForm({ ...clrForm, athlete_id: e.target.value })}>
+              <Select id="clr-ath" required disabled={Boolean(editingClearance)} value={clrForm.athlete_id} onChange={(e) => setClrForm({ ...clrForm, athlete_id: e.target.value })}>
                 {athletes.map((a) => <option key={a.id} value={a.id}>{a.full_name}</option>)}
               </Select>
             </FormField>
@@ -382,6 +442,18 @@ export function MedicalPage() {
         loading={deleteInjury.isPending}
         onConfirm={() => {
           if (deleteInjuryTarget) deleteInjury.mutate(deleteInjuryTarget.id);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteClearanceTarget)}
+        onOpenChange={(v) => !v && setDeleteClearanceTarget(null)}
+        title="Delete Clearance Record"
+        message={`Permanently delete medical clearance assessment for ${deleteClearanceTarget?.athletes?.full_name || 'athlete'}?`}
+        confirmLabel="Delete Clearance"
+        loading={deleteClearance.isPending}
+        onConfirm={() => {
+          if (deleteClearanceTarget) deleteClearance.mutate(deleteClearanceTarget.id);
         }}
       />
     </div>

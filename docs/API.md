@@ -50,23 +50,23 @@ Roles enforced server-side via PostgreSQL `profiles` + `roles` + `role_permissio
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
-| `GET/POST` | `/api/academic-years` | Read: All · Write: Admin, Coordinator | Manage academic terms & active year flag |
+| `GET/POST/PATCH/DELETE` | `/api/academic-years` | Read: All · Patch: Admin, Coord · Delete: Admin | Manage academic terms & active year flag |
 | `GET/POST/PATCH/DELETE` | `/api/events` | Read: All · Write: Admin, Coordinator | Manage school sports events |
 | `GET/POST/PATCH/DELETE` | `/api/tournaments` | Read: All · Write: Admin, Coordinator | Multi-sport event / tournament setup |
 | `GET` | `/api/tournaments/:id/workspace` | Authenticated | Event-scoped workspace (`tournament`, `includedSports`, `allSports`, `teams`, `matches`) |
 | `POST/DELETE` | `/api/tournaments/:id/sports` | Admin, Coordinator | Add or remove sports & per-sport bracket format inside a specific event |
 | `POST` | `/api/tournaments/:id/brackets/generate` | Admin, Coordinator | Generate `SINGLE_ELIMINATION`, `DOUBLE_ELIMINATION`, or `ROUND_ROBIN` brackets |
-| `GET/POST` | `/api/officials` | Read: All · Write: Admin, Coordinator | Referee / sports official registry |
+| `GET/POST/PATCH/DELETE` | `/api/officials` | Read: All (PII staff-only) · Write: Admin, Coordinator | Referee / sports official registry |
 | `GET/POST/PATCH/DELETE` | `/api/schedules` | Read: All · Write: Admin, Coordinator | Conflict-checked game schedules, edits, cancellations & permanent match deletion |
-| `GET/POST/DELETE` | `/api/training-sessions` | Read: All · Write: Admin, Coordinator, Coach | Venue-conflict-checked practice scheduling |
+| `GET/POST/PATCH/DELETE` | `/api/training-sessions` | Read: All · Write: Admin, Coordinator, Coach | Venue-conflict-checked practice scheduling |
 | `POST` | `/api/matches/quick-score` | Admin, Coordinator, Referee | Record quick match score directly between two event teams |
 | `POST` | `/api/matches/:id/result` | Admin, Coordinator, Referee | Fill/update match scores cleanly |
 | `DELETE` | `/api/matches/:id/result` | Admin, Coordinator | Clear/delete recorded score for a match |
 | `POST` | `/api/matches/:id/verify` | Admin, Coordinator | Verify or dispute submitted scores & trigger bracket advancement |
 | `GET/POST/PATCH/DELETE` | `/api/team-points` | Read: All · Write/Update: Admin, Coord, Referee · Delete: Admin, Coord | Direct Team & Sport point awards/adjustments ledger |
 | `GET` | `/api/standings` | Authenticated | Live standings with `logo_url`, `awarded_points`, and total `standings_points` |
-| `GET/POST/DELETE` | `/api/performance` | Super Admin, Coordinator, Coach | Dynamic EAV/key-value athlete performance metrics (`performance_statistics`) |
-| `GET/POST` | `/api/performance/achievements` | Read: All · Write: Admin, Coordinator, Coach | Record athletic awards & honors |
+| `GET/POST/PATCH/DELETE` | `/api/performance` | Super Admin, Coordinator, Coach (Delete: Admin, Coord) | Dynamic EAV/key-value athlete performance metrics (`performance_statistics`) |
+| `GET/POST/PATCH/DELETE` | `/api/performance/achievements` | Super Admin, Coordinator, Coach (Delete: Admin, Coord) | Record, update & delete athletic awards & honors |
 
 ## Operations, Confidential Medical & Reports
 
@@ -75,14 +75,14 @@ Roles enforced server-side via PostgreSQL `profiles` + `roles` + `role_permissio
 | `GET` | `/api/attendance/summary` | Super Admin, Coordinator, Coach | Combined training + competition attendance rates per athlete |
 | `PUT` | `/api/attendance/training/:sessionId` | Admin, Coordinator, Coach | Idempotent batch roll-call (prevents duplicate records) |
 | `PUT` | `/api/attendance/match/:matchId` | Admin, Coordinator, Coach | Idempotent competition roll-call |
-| `GET/POST` | `/api/equipment/categories` | Super Admin, Coordinator, Coach, EquipMgr | Equipment classification categories |
+| `GET/POST/PATCH/DELETE` | `/api/equipment/categories` | Read: Admin, Coord, Coach, EquipMgr · Write: Admin, EquipMgr, Coord · Del: Admin, EquipMgr | Equipment classification categories |
 | `GET/POST/PATCH/DELETE` | `/api/equipment` | Read: Admin, Coord, Coach, EquipMgr · Write: Admin, EquipMgr, Coord | Equipment inventory items |
 | `POST` | `/api/equipment/:id/transactions` | Admin, EquipMgr, Coordinator | Stock ledger transactions (`borrow`, `return`, `damage`, `missing`, `repair`, `restock`) |
 | `GET/POST/PATCH/DELETE` | `/api/facilities` | Read: Admin, Coord, Coach, EquipMgr, Referee · Write: Admin, Coordinator | Venues/courts inventory |
-| `POST/PATCH` | `/api/facilities/reservations` | Admin, Coordinator, Coach | Overlap-checked facility bookings |
-| `POST` | `/api/facilities/maintenance` | Admin, Coordinator, EquipMgr | Schedule venue maintenance windows |
-| `GET/POST/PATCH` | `/api/medical/injuries` | **Super Admin & Medical Staff ONLY** | Strict RBAC + RLS isolated athlete injury registry |
-| `GET/POST` | `/api/medical/clearances` | **Super Admin & Medical Staff ONLY** | Return-to-play assessments updating athlete clearance status |
+| `POST/PATCH/DELETE` | `/api/facilities/reservations` | Add/Patch: Admin, Coord, Coach · Delete: Admin, Coord | Overlap-checked facility bookings |
+| `POST/PATCH/DELETE` | `/api/facilities/maintenance` | Add/Patch: Admin, Coord, EquipMgr · Delete: Admin, Coord | Venue maintenance windows |
+| `GET/POST/PATCH/DELETE` | `/api/medical/injuries` | **Super Admin & Medical Staff ONLY** | Strict RBAC + RLS isolated athlete injury registry |
+| `GET/POST/PATCH/DELETE` | `/api/medical/clearances` | **Super Admin & Medical Staff ONLY** | Return-to-play assessments updating athlete clearance status |
 | `GET/POST/PATCH/DELETE` | `/api/announcements` | Read: All · Write: Admin, Coordinator | Broadcast announcements dispatching real-time `notifications` |
 | `GET/PATCH/POST` | `/api/notifications` | Authenticated (own inbox) | Inbox listing, mark single read, `POST /notifications/read-all` |
 | `GET` | `/api/reports/:reportType` | Admin, Coordinator, Coach, EquipMgr | Generates real DB payloads for all 11 report types (`?from=&to=`) |

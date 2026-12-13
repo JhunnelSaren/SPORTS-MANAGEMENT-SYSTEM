@@ -39,6 +39,7 @@ export function AnnouncementsPage() {
   const { notify } = useToast();
   const qc = useQueryClient();
   const canPost = hasRole('super_admin', 'sports_coordinator');
+  const isSuperAdmin = hasRole('super_admin');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AnnouncementRow | null>(null);
@@ -73,10 +74,10 @@ export function AnnouncementsPage() {
   });
 
   const archive = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/announcements/${id}`),
+    mutationFn: (id: string) => api.delete(`/api/announcements/${id}${isSuperAdmin ? '?permanent=true' : ''}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['announcements'] });
-      notify('Announcement archived');
+      notify(isSuperAdmin ? 'Announcement deleted permanently' : 'Announcement archived');
       setDeleteTarget(null);
     },
   });

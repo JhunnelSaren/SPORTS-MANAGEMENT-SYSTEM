@@ -1,19 +1,41 @@
 import React, { useEffect, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { Save, Upload } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Calendar, Pencil, Plus, Save, Trash2, Upload } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog, ModalDialog } from '@/components/ui/dialog';
 import { FormField, Input, Select, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { api } from '@/lib/api';
 import { uploadPublicMedia } from '@/lib/supabase';
 
+interface AcademicYearRow {
+  id: string;
+  name: string;
+  semester: string;
+  start_date: string;
+  end_date: string;
+  is_current: boolean;
+}
+
 export function SettingsPage() {
   const { settings, refreshSettings } = useAuth();
   const { notify } = useToast();
+  const qc = useQueryClient();
   const [uploadingLogo, setUploadingLogo] = useState<'dashboard' | 'login' | null>(null);
+  const [ayModal, setAyModal] = useState(false);
+  const [editingAy, setEditingAy] = useState<AcademicYearRow | null>(null);
+  const [deleteAyTarget, setDeleteAyTarget] = useState<AcademicYearRow | null>(null);
+  const [ayForm, setAyForm] = useState({
+    name: '',
+    semester: '1st Semester',
+    start_date: '2026-08-01',
+    end_date: '2027-05-31',
+    is_current: true,
+  });
 
   const [form, setForm] = useState({
     school_name: settings.school_name || 'School / College Sports Department',
@@ -55,7 +77,31 @@ export function SettingsPage() {
 
   const { data: academicYears = [] } = useQuery({
     queryKey: ['academic-years'],
-    queryFn: () => api.get<Array<{ id: string; name: string; semester: string }>>('/api/academic-years'),
+    queryFn: () => api.get<AcademicYearRow[]>('/api/academic-years'),
+  });
+
+  const saveAcademicYear = useMutation({
+    mutationFn: () => {
+      if (editingAy) return api.patch(`/api/academic-years/${editingAy.id}`, ayForm);
+      return api.post('/api/academic-years', ayForm);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['academic-years'] });
+      notify(editingAy ? 'Academic year updated' : 'Academic year added');
+      setAyModal(false);
+      setEditingAy(null);
+    },
+    onError: (err) => notify('Academic year error', err instanceof Error ? err.message : 'Unable to save', 'error'),
+  });
+
+  const deleteAcademicYear = useMutation({
+    mutationFn: (id: string) => api.delete(`/api/academic-years/${id}?permanent=true`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['academic-years'] });
+      notify('Academic year deleted');
+      setDeleteAyTarget(null);
+    },
+    onError: (err) => notify('Cannot delete', err instanceof Error ? err.message : 'Unable to delete', 'error'),
   });
 
   const save = useMutation({
@@ -274,6 +320,132 @@ export function SettingsPage() {
           </form>
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-sports" /> Academic Years &amp; Semesters
+            </CardTitle>
+            <CardDescription>Add, edit, activate, or delete academic calendar terms across the campus</CardDescription>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setEditingAy(null);
+              setAyForm({ name: '', semester: '1st Semester', start_date: '2026-08-01', end_date: '2027-05-31', is_current: false });
+              setAyModal(true);
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            Add Term
+          </Button>
+        </CardHeader>
+        <CardContent className="divide-y divide-slate-100">
+          {academicYears.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">No academic years configured yet.</p>
+          ) : (
+            academicYears.map((ay) => (
+              <div key={ay.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-navy text-sm">{ay.name}</span>
+                    <Badge variant="outline">{ay.semester}</Badge>
+                    {ay.is_current ? <Badge variant="success">Active</Badge> : null}
+                  </div>
+                  <p className="text-slate-500 mt-0.5">
+                    {ay.start_date} to {ay.end_date}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Edit ${ay.name}`}
+                    onClick={() => {
+                      setEditingAy(ay);
+                      setAyForm({
+                        name: ay.name,
+                        semester: ay.semester,
+                        start_date: ay.start_date,
+                        end_date: ay.end_date,
+                        is_current: ay.is_current,
+                      });
+                      setAyModal(true);
+                    }}
+                  >
+                    <Pencil className="h-4 w-4 text-sports" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${ay.name}`}
+                    onClick={() => setDeleteAyTarget(ay)}
+                  >
+                    <Trash2 className="h-4 w-4 text-red-600" />
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      <ModalDialog
+        open={ayModal}
+        onOpenChange={(v) => {
+          setAyModal(v);
+          if (!v) setEditingAy(null);
+        }}
+        title={editingAy ? 'Edit Academic Term' : 'Add Academic Term'}
+        maxWidthClass="w-[92vw] max-w-md"
+      >
+        <form onSubmit={(e) => { e.preventDefault(); saveAcademicYear.mutate(); }} className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <FormField id="ay-name" label="Academic Year" required>
+              <Input id="ay-name" required value={ayForm.name} onChange={(e) => setAyForm({ ...ayForm, name: e.target.value })} placeholder="2026-2027" />
+            </FormField>
+            <FormField id="ay-sem" label="Semester" required>
+              <Select id="ay-sem" value={ayForm.semester} onChange={(e) => setAyForm({ ...ayForm, semester: e.target.value })}>
+                <option value="1st Semester">1st Semester</option>
+                <option value="2nd Semester">2nd Semester</option>
+                <option value="Summer Term">Summer Term</option>
+              </Select>
+            </FormField>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <FormField id="ay-sd" label="Start Date" required>
+              <Input id="ay-sd" type="date" required value={ayForm.start_date} onChange={(e) => setAyForm({ ...ayForm, start_date: e.target.value })} />
+            </FormField>
+            <FormField id="ay-ed" label="End Date" required>
+              <Input id="ay-ed" type="date" required value={ayForm.end_date} onChange={(e) => setAyForm({ ...ayForm, end_date: e.target.value })} />
+            </FormField>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-semibold text-navy cursor-pointer">
+            <input type="checkbox" checked={ayForm.is_current} onChange={(e) => setAyForm({ ...ayForm, is_current: e.target.checked })} />
+            Set as active current academic term
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setAyModal(false)}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={saveAcademicYear.isPending}>
+              {editingAy ? 'Save Changes' : 'Add Term'}
+            </Button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteAyTarget)}
+        onOpenChange={(v) => !v && setDeleteAyTarget(null)}
+        title="Delete Academic Term"
+        message={`Permanently delete academic year "${deleteAyTarget?.name} (${deleteAyTarget?.semester})"?`}
+        confirmLabel="Delete Term"
+        loading={deleteAcademicYear.isPending}
+        onConfirm={() => {
+          if (deleteAyTarget) deleteAcademicYear.mutate(deleteAyTarget.id);
+        }}
+      />
     </div>
   );
 }
