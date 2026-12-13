@@ -22,7 +22,7 @@ export const supabase = createClient(
 export const STORAGE_BUCKET = 'sports-media';
 
 export async function uploadPublicMedia(
-  folder: 'athletes' | 'logos' | 'teams',
+  folder: 'athletes' | 'avatars' | 'logos' | 'teams',
   file: File,
   ownerSubfolder?: string
 ): Promise<string> {

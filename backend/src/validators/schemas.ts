@@ -364,6 +364,10 @@ export const systemSettingsUpdateSchema = z.object({
   school_name: z.string().trim().min(2).max(160).optional(),
   system_name: z.string().trim().min(2).max(160).optional(),
   school_logo_url: z.string().url().optional().or(z.literal('')).nullable(),
+  login_logo_url: z.string().url().optional().or(z.literal('')).nullable(),
+  login_heading: z.string().trim().min(1).max(120).optional(),
+  login_description: z.string().trim().max(500).optional().nullable(),
+  dashboard_header_label: z.string().trim().min(1).max(60).optional(),
   current_academic_year_id: uuidSchema.optional().nullable(),
   semester: z.string().trim().max(60).optional(),
   primary_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
@@ -371,4 +375,9 @@ export const systemSettingsUpdateSchema = z.object({
   accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   allow_multi_sport_athletes: z.boolean().optional(),
   require_score_verification: z.boolean().optional(),
+});
+
+export const userProfileSelfSchema = z.object({
+  full_name: z.string().trim().min(2).max(120),
+  avatar_url: z.string().url().optional().or(z.literal('')).nullable(),
 });

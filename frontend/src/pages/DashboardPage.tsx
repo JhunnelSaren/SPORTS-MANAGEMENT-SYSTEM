@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
@@ -7,6 +8,7 @@ import {
   Dumbbell,
   Package,
   RefreshCw,
+  Settings,
   Trophy,
   UserCheck,
   Users,
@@ -31,6 +33,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { Badge, statusVariant } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { formatDateOnly, formatDateTime } from '@/lib/utils';
 
@@ -101,6 +104,7 @@ interface DashboardSummary {
 const CHART_COLORS = ['#142B4A', '#2563EB', '#F59E0B', '#10B981', '#8B5CF6', '#EC4899'];
 
 export function DashboardPage() {
+  const { settings, hasRole } = useAuth();
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['dashboard-summary'],
     queryFn: () => api.get<DashboardSummary>('/api/dashboard/summary'),
@@ -150,13 +154,23 @@ export function DashboardPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Executive Sports Dashboard"
-        description="Real-time metrics across athletes, teams, tournaments, attendance & equipment"
+        title={`${settings.dashboard_header_label || 'SC-SMS'} — Executive Dashboard`}
+        description={`${settings.school_name || 'School / College Sports Department'} · Real-time metrics across athletes, teams, tournaments, attendance & equipment`}
         actions={
-          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
-            <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
-            Refresh Data
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {hasRole('super_admin') ? (
+              <Link to="/settings">
+                <Button variant="outline" size="sm">
+                  <Settings className="h-4 w-4" />
+                  Edit Logos &amp; Header
+                </Button>
+              </Link>
+            ) : null}
+            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+              <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
+              Refresh Data
+            </Button>
+          </div>
         }
       />
 

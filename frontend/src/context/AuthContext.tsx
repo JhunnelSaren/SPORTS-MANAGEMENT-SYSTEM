@@ -19,6 +19,10 @@ const DEFAULT_SETTINGS: SystemSettings = {
   school_name: 'School / College Sports Department',
   system_name: 'SC-SMS Sports Management System',
   school_logo_url: null,
+  login_logo_url: null,
+  login_heading: 'PLEASE LOG IN',
+  login_description: 'School & College Sports Portal — Sign in with your institutional credentials.',
+  dashboard_header_label: 'SC-SMS',
   current_academic_year_id: null,
   academic_year: '2026-2027',
   semester: '1st Semester',
@@ -37,11 +41,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refreshSettings = useCallback(async () => {
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.access_token) {
+      try {
+        const res = await api.get<SystemSettings>('/api/settings');
+        if (res?.id) {
+          setSettings({ ...DEFAULT_SETTINGS, ...res });
+          return;
+        }
+      } catch {
+        // Fallback cleanly to public branding
+      }
+    }
     try {
-      const res = await api.get<SystemSettings>('/api/settings');
-      if (res?.id) setSettings({ ...DEFAULT_SETTINGS, ...res });
+      const pub = await api.get<Partial<SystemSettings>>('/api/auth/branding');
+      if (pub) setSettings((prev) => ({ ...prev, ...pub }));
     } catch {
-      // Ignore pre-login fetch failures cleanly
+      // Ignore pre-login network edge case cleanly
     }
   }, []);
 
@@ -49,6 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data } = await supabase.auth.getSession();
     if (!data.session?.access_token) {
       setUser(null);
+      await refreshSettings();
       return;
     }
     try {

@@ -9,8 +9,8 @@ Last Audited: 2026-12-14
 ---
 
 ## Completed & Verified Modules
-- [x] **Database Architecture & Migrations (`database/migrations/20261213_01..05`, `20261214_06`..`08`)**
-  - Applied and verified 8 additive migrations on live Supabase PostgreSQL (`znmttolxnbmujftedhqy`), including Storage bucket policies on `sports-media`, `event_sports.bracket_format`, single-Admin unique constraint (`uq_single_system_admin` + RPC guards retaining `jhunnelsaren10@gmail.com` as sole Admin), and `public.team_points` ledger with indexes & RLS.
+- [x] **Database Architecture & Migrations (`database/migrations/20261213_01..05`, `20261214_06`..`10`)**
+  - Applied and verified 10 additive migrations on live Supabase PostgreSQL (`znmttolxnbmujftedhqy`), including Storage bucket policies on `sports-media` (expanded in Migration 10 so every authenticated user can upload to `avatars/<uid>/...` and `athletes/<uid>/...`), `event_sports.bracket_format`, single-Admin unique constraint (`uq_single_system_admin` + `resolve_login_email` alias support for `admin` -> sole Admin), `team_points` ledger, and editable login/dashboard branding columns on `system_settings` + public `get_public_branding()` RPC.
   - Normalized 7-role RBAC (`roles`, `permissions`, `role_permissions`), `academic_years`, `students`, `coaches`, `team_coaches`, `team_members`, `events`, `tournament_teams`, `officials`, `match_results`, `match_officials`, `training_sessions`, `match_attendance`, `game_schedules`, `performance_records`, `performance_statistics`, `athlete_achievements`, `equipment_categories`, `equipment_transactions`, `facility_reservations`, `facility_maintenance`, `injury_records`, `medical_clearances`, `notifications` (Supabase Realtime), `audit_logs`, `system_settings`.
   - Audited via Supabase Advisors: zero `unindexed_foreign_keys`, zero `auth_rls_initplan`, zero `multiple_permissive_policies`, RLS enabled on all 46 public tables.
 - [x] **Authentication, Session Hydration & 7-Role RBAC**
@@ -27,6 +27,10 @@ Last Audited: 2026-12-14
   - **Strict Role Access (`AppShell`, `App`, `ProfilePage`, Backend API guards)**:
     - `student_athlete`: Auto-routes to `/events`; sidebar scoped strictly to `Events` (read-only Schedule, Bracketing, Scores & Standings per selected Event/Sport) and `My Profile` (`/profile` with avatar upload + self-service editing via `GET/PUT /api/athletes/me/profile`); blocked from admin/coach/directory/scoring management routes.
     - `referee` (`scorekeeper`): Auto-routes to `/results`; sidebar scoped strictly to `Match Scoring` (`/results` with cascading Event -> Sport filter & `Fill / Update Score`) and `Events`; blocked from `/athletes`, `/coaches`, `/dashboard`, `/medical`, `/users`, etc.
+  - **Editable Branding, Universal Profile Photos & Login Stability (2026-12-14)**:
+    - **Login Resolution & Port Binding (`server.ts`, `health.routes.ts`, `auth.routes.ts`)**: Explicitly bound Express API to `127.0.0.1:5000`, replaced restricted `anon` health query with `public.get_public_branding()` (`database_connected: true`), and updated `resolve_login_email` so typing `admin` or `jhunnelsaren10` resolves to the sole Admin login cleanly.
+    - **Admin-Editable Logos, Header Label & Login Description (`SettingsPage`, `LoginPage`, `DashboardPage`, `AppShell`)**: Sole Admin can upload/edit both Dashboard Logo (`school_logo_url`), Login Crest Logo (`login_logo_url`), Dashboard Header Label (`dashboard_header_label`), Login Heading (`login_heading`), and Login Description (`login_description`) while keeping `Username or Email` and `Password` labels fixed on Login.
+    - **Universal User Profile Photos (`ProfilePage`, `AppShell`, `GET/PUT /api/auth/profile`)**: Enabled `My Profile` (`/profile`) for all 7 roles (including Admin and Scorekeeper) with storage avatar upload (`avatars/<uid>/...`) displayed live in the topbar user badge.
   - Verified live via Vite/Express browser testing across `admin`, `athlete`, and `scorekeeper` logins (`0` console errors, `0` horizontal overflow), with test fixtures cleaned from PostgreSQL afterwards.
 
 ---

@@ -91,9 +91,18 @@ export function LoginPage() {
 
       {/* Minimal Top Bar Matching Reference Photo */}
       <header className="relative z-10 flex items-center justify-between gap-4 px-6 sm:px-12 pt-6 pb-2">
-        <span className="text-xs sm:text-sm font-bold tracking-[0.22em] text-white uppercase truncate">
-          {settings.system_name || 'SC-SMS ATHLETICS'}
-        </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          {settings.school_logo_url ? (
+            <img
+              src={settings.school_logo_url}
+              alt="Portal Logo"
+              className="h-7 w-7 rounded-md object-cover border border-white/25 bg-white/10 shrink-0"
+            />
+          ) : null}
+          <span className="text-xs sm:text-sm font-bold tracking-[0.22em] text-white uppercase truncate">
+            {settings.system_name || settings.dashboard_header_label || 'SC-SMS ATHLETICS'}
+          </span>
+        </div>
 
         <nav aria-label="Portal public links" className="flex items-start gap-6 sm:gap-9 text-xs font-medium tracking-wide">
           <button
@@ -126,13 +135,13 @@ export function LoginPage() {
       {/* Centered Transparent Minimal Login Form */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-6 py-10">
         <div className="w-full max-w-[380px] text-center">
-          {/* Centered Crest Emblem */}
+          {/* Centered Crest Emblem (Editable by Admin via login_logo_url or school_logo_url) */}
           <div className="mx-auto flex items-center justify-center">
-            {settings.school_logo_url ? (
+            {settings.login_logo_url || settings.school_logo_url ? (
               <img
-                src={settings.school_logo_url}
-                alt="School Sports Emblem"
-                className="h-16 w-16 rounded-2xl border-2 border-[#F59E0B] bg-[#142B4A]/90 object-cover p-1 shadow-xl"
+                src={settings.login_logo_url || settings.school_logo_url || ''}
+                alt="Login Crest Emblem"
+                className="h-16 w-16 rounded-2xl border-2 border-[#F59E0B] bg-[#142B4A]/90 object-cover p-1 shadow-[0_6px_24px_rgba(37,99,235,0.45)]"
               />
             ) : (
               <div className="relative flex h-16 w-16 items-center justify-center">
@@ -153,14 +162,21 @@ export function LoginPage() {
                     fillOpacity="0.25"
                   />
                 </svg>
-                <span className="absolute text-sm font-black tracking-widest text-white">SC-SMS</span>
+                <span className="absolute text-xs font-black tracking-widest text-white">
+                  {(settings.dashboard_header_label || 'SC-SMS').slice(0, 6)}
+                </span>
               </div>
             )}
           </div>
 
           <h1 className="mt-4 text-2xl sm:text-[26px] font-extrabold tracking-[0.14em] text-white uppercase">
-            PLEASE LOG IN
+            {settings.login_heading || 'PLEASE LOG IN'}
           </h1>
+          {settings.login_description ? (
+            <p className="mt-2 text-xs sm:text-sm text-slate-200/90 leading-relaxed">
+              {settings.login_description}
+            </p>
+          ) : null}
 
           {errorMsg ? (
             <div

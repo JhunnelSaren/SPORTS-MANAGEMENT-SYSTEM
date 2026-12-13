@@ -67,14 +67,7 @@ export function App() {
                     </RequireRole>
                   }
                 />
-                <Route
-                  path="/profile"
-                  element={
-                    <RequireRole allowed={['student_athlete']}>
-                      <ProfilePage />
-                    </RequireRole>
-                  }
-                />
+                <Route path="/profile" element={<ProfilePage />} />
                 <Route
                   path="/athletes"
                   element={

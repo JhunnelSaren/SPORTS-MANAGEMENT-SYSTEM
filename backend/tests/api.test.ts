@@ -142,11 +142,20 @@ describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
     }
   }, 30000);
 
-  it('returns healthy status from GET /api/health and blocks unauthenticated protected routes', async () => {
+  it('returns healthy status from GET /api/health, public branding from GET /api/auth/branding, and blocks unauthenticated protected routes', async () => {
     const health = await request(app).get('/api/health');
     expect(health.status).toBe(200);
     expect(health.body.status).toBe('ok');
     expect(health.body.supabase_configured).toBe(true);
+    if (isSupabaseConfigured()) {
+      expect(health.body.database_connected).toBe(true);
+    }
+
+    const branding = await request(app).get('/api/auth/branding');
+    expect(branding.status).toBe(200);
+    expect(typeof branding.body.login_heading).toBe('string');
+    expect(typeof branding.body.login_description).toBe('string');
+    expect(typeof branding.body.dashboard_header_label).toBe('string');
 
     const unauth = await request(app).get('/api/athletes');
     expect(unauth.status).toBe(401);
@@ -155,7 +164,7 @@ describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
     expect(medUnauth.status).toBe(401);
   });
 
-  it('resolves usernames via POST /api/auth/resolve-login including single admin jhunnelsaren10', async () => {
+  it('resolves usernames via POST /api/auth/resolve-login including single admin alias and jhunnelsaren10', async () => {
     if (!isSupabaseConfigured()) return;
     const res = await request(app).post('/api/auth/resolve-login').send({ identifier: 'coordinator' });
     expect(res.status).toBe(200);
@@ -164,6 +173,10 @@ describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
     const adm = await request(app).post('/api/auth/resolve-login').send({ identifier: 'jhunnelsaren10' });
     expect(adm.status).toBe(200);
     expect(adm.body.email).toBe('jhunnelsaren10@gmail.com');
+
+    const admAlias = await request(app).post('/api/auth/resolve-login').send({ identifier: 'admin' });
+    expect(admAlias.status).toBe(200);
+    expect(admAlias.body.email).toBe('jhunnelsaren10@gmail.com');
   });
 
   it('returns canonical role, active academic year setting, and live dashboard telemetry', async () => {
@@ -581,4 +594,36 @@ describe('SC-SMS API, Live Supabase RBAC & E2E CRUD Verification', () => {
       if (createdSport2Id) await coordDb.from('sports').delete().eq('id', createdSport2Id);
     }
   }, 35000);
+
+  it('allows any authenticated user role to view and update profile photo via GET/PUT /api/auth/profile and restores cleanly', async () => {
+    if (!isSupabaseConfigured() || !tokens.referee || !tokens.coach) return;
+
+    const testAvatarUrl = 'https://znmttolxnbmujftedhqy.supabase.co/storage/v1/object/public/sports-media/avatars/test-avatar.png';
+    const refBefore = await request(app).get('/api/auth/profile').set('Authorization', `Bearer ${tokens.referee}`);
+    expect(refBefore.status).toBe(200);
+    const prevName = refBefore.body.profile?.full_name || 'Scorekeeper';
+    const prevAvatar = refBefore.body.profile?.avatar_url ?? null;
+
+    try {
+      const updated = await request(app)
+        .put('/api/auth/profile')
+        .set('Authorization', `Bearer ${tokens.referee}`)
+        .send({ full_name: `${prevName}`, avatar_url: testAvatarUrl });
+      expect(updated.status).toBe(200);
+      expect(updated.body.profile.avatar_url).toBe(testAvatarUrl);
+
+      const meAfter = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${tokens.referee}`);
+      expect(meAfter.status).toBe(200);
+      expect(meAfter.body.user.avatarUrl).toBe(testAvatarUrl);
+
+      const coachProfile = await request(app).get('/api/auth/profile').set('Authorization', `Bearer ${tokens.coach}`);
+      expect(coachProfile.status).toBe(200);
+      expect(coachProfile.body.profile.role).toBe('coach');
+    } finally {
+      await request(app)
+        .put('/api/auth/profile')
+        .set('Authorization', `Bearer ${tokens.referee}`)
+        .send({ full_name: prevName, avatar_url: prevAvatar });
+    }
+  }, 15000);
 });

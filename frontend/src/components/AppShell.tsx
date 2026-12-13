@@ -60,7 +60,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'My Profile',
     group: 'Core',
     icon: UserCircle2,
-    roles: ['student_athlete'],
   },
   {
     to: '/athletes',
@@ -335,8 +334,8 @@ export function AppShell() {
               className="h-10 w-10 rounded-lg object-cover bg-white/10 p-0.5 shrink-0"
             />
           ) : (
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-navy-900 font-black text-base shrink-0">
-              SC
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-navy-900 font-black text-sm shrink-0">
+              {(settings.dashboard_header_label || 'SC').slice(0, 4)}
             </div>
           )}
           <div className="min-w-0">
@@ -366,10 +365,18 @@ export function AppShell() {
           <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-navy text-white shadow-2xl h-full">
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-4">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-navy-900 font-black">
-                  SC
-                </div>
-                <span className="font-bold truncate">{settings.system_name}</span>
+                {settings.school_logo_url ? (
+                  <img
+                    src={settings.school_logo_url}
+                    alt="Portal Logo"
+                    className="h-9 w-9 rounded-lg object-cover bg-white/10 p-0.5 shrink-0"
+                  />
+                ) : (
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-navy-900 font-black text-xs shrink-0">
+                    {(settings.dashboard_header_label || 'SC').slice(0, 4)}
+                  </div>
+                )}
+                <span className="font-bold truncate">{settings.system_name || settings.dashboard_header_label}</span>
               </div>
               <button
                 type="button"
@@ -401,7 +408,9 @@ export function AppShell() {
               </button>
               <nav aria-label="Breadcrumb" className="min-w-0">
                 <ol className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <li className="hidden sm:inline font-medium text-slate-400">SC-SMS</li>
+                  <li className="hidden sm:inline font-bold text-navy-700">
+                    {settings.dashboard_header_label || 'SC-SMS'}
+                  </li>
                   <ChevronRight className="hidden sm:inline h-3.5 w-3.5 text-slate-400" />
                   <li className="hidden sm:inline font-medium text-slate-500">{activeNav.group}</li>
                   <ChevronRight className="hidden sm:inline h-3.5 w-3.5 text-slate-400" />
@@ -455,14 +464,29 @@ export function AppShell() {
                 ) : null}
               </Link>
 
-              <div className="hidden sm:flex items-center gap-2.5 border-l border-slate-200 pl-3">
+              <Link
+                to="/profile"
+                title="Edit My Profile & Photo"
+                className="hidden sm:flex items-center gap-2.5 border-l border-slate-200 pl-3 rounded-lg py-0.5 pr-1 hover:bg-slate-50 transition-colors"
+              >
                 <div className="text-right leading-tight">
                   <p className="text-xs font-bold text-navy">{user.fullName}</p>
                   <Badge variant="info" className="text-[10px] px-2 py-0 mt-0.5">
                     {ROLE_LABELS[user.role]}
                   </Badge>
                 </div>
-              </div>
+                {user.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={`${user.fullName} profile photo`}
+                    className="h-8 w-8 rounded-full object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-navy text-accent text-xs font-black shrink-0">
+                    {user.fullName.slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+              </Link>
 
               <Button
                 variant="outline"

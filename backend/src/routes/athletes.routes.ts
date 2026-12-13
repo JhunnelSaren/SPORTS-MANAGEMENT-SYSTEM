@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { invalidateAuthCache, requireAuth, requireRoles } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { writeAuditLog } from '../services/auditService.js';
 import { athleteCreateSchema, athleteSelfProfileSchema, athleteUpdateSchema } from '../validators/schemas.js';
@@ -136,6 +136,8 @@ athletesRouter.put(
         ...(parsed.photo_url ? { avatar_url: parsed.photo_url } : {}),
       })
       .eq('id', req.user!.id);
+
+    invalidateAuthCache(req.user!.id);
 
     await writeAuditLog({
       db,

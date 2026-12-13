@@ -22,7 +22,7 @@ healthRouter.get(
     if (isSupabaseConfigured()) {
       try {
         const sb = getAdminOrAnonSupabase();
-        const { error } = await sb.from('system_settings').select('id').limit(1);
+        const { error } = await sb.rpc('get_public_branding');
         if (!error) databaseConnected = true;
         else dbError = error.message;
       } catch (err) {

@@ -48,7 +48,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     const scoped = getScopedSupabase(token);
     const { data: profile, error: profErr } = await scoped
       .from('profiles')
-      .select('id,email,username,full_name,role,role_id,is_active')
+      .select('id,email,username,full_name,avatar_url,role,role_id,is_active')
       .eq('id', data.user.id)
       .maybeSingle();
 
@@ -92,6 +92,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       email: profile?.email || data.user.email || '',
       username: profile?.username || (data.user.email ? data.user.email.split('@')[0] : 'user'),
       fullName: profile?.full_name || data.user.email || 'User',
+      avatarUrl: profile?.avatar_url || null,
       role: canonical,
       rawRole,
       isActive: profile?.is_active !== false,

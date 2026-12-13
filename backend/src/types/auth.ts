@@ -45,6 +45,7 @@ export interface AuthUserContext {
   email: string;
   username: string;
   fullName: string;
+  avatarUrl?: string | null;
   role: CanonicalRole;
   rawRole: string;
   isActive: boolean;

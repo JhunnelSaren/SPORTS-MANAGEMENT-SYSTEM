@@ -32,6 +32,7 @@ export interface AuthUser {
   email: string;
   username: string;
   fullName: string;
+  avatarUrl?: string | null;
   role: CanonicalRole;
   rawRole: string;
   isActive: boolean;
@@ -43,6 +44,10 @@ export interface SystemSettings {
   school_name: string;
   system_name: string;
   school_logo_url: string | null;
+  login_logo_url?: string | null;
+  login_heading?: string | null;
+  login_description?: string | null;
+  dashboard_header_label?: string | null;
   current_academic_year_id?: string | null;
   academic_year?: string | null;
   semester: string | null;

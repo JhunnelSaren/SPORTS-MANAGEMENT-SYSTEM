@@ -2,7 +2,7 @@
 
 Base URL (Development): `http://127.0.0.1:5000/api`
 
-All endpoints except `GET /api/health` and `POST /api/auth/resolve-login` require a valid Supabase JWT bearer token:
+All endpoints except `GET /api/health`, `GET /api/auth/branding`, and `POST /api/auth/resolve-login` require a valid Supabase JWT bearer token:
 ```
 Authorization: Bearer <access_token>
 ```
@@ -23,8 +23,10 @@ Roles enforced server-side via PostgreSQL `profiles` + `roles` + `role_permissio
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Server & Supabase PostgreSQL connectivity verification |
-| `POST` | `/api/auth/resolve-login` | Public | Resolves username or email `{ identifier }` to login email |
-| `GET` | `/api/auth/me` | Authenticated | Returns canonical profile role, status & granted DB permissions |
+| `GET` | `/api/auth/branding` | Public | Returns public login & dashboard branding (`school_logo_url`, `login_logo_url`, `login_heading`, `login_description`, `dashboard_header_label`) |
+| `POST` | `/api/auth/resolve-login` | Public | Resolves username (including `admin` alias to sole admin), student ID, or email `{ identifier }` to login email |
+| `GET` | `/api/auth/me` | Authenticated | Returns canonical profile role, avatar URL, status & granted DB permissions |
+| `GET/PUT` | `/api/auth/profile` | Authenticated (Self) | Universal self-service profile (`full_name` & `avatar_url`) read/update for all roles including Admin |
 
 ## Dashboard & Core Sports Modules
 
@@ -89,7 +91,7 @@ Roles enforced server-side via PostgreSQL `profiles` + `roles` + `role_permissio
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
-| `GET/PUT` | `/api/settings` | Read: All · Write: Super Admin | School name, system title, logo, active academic year & governance flags |
+| `GET/PUT` | `/api/settings` | Read: All · Write: Super Admin | School name, system title, `dashboard_header_label`, `school_logo_url`, `login_logo_url`, `login_heading`, `login_description`, active academic year & governance flags |
 | `GET/POST/PATCH/DELETE` | `/api/users` | Super Admin | Account CRUD (enforcing sole System Administrator rule), activation toggle & password reset |
 | `GET` | `/api/roles` | Super Admin | Fetch all 7 RBAC roles & permission catalog |
 | `PUT` | `/api/roles/:roleId/permissions` | Super Admin | Persist role permission matrix |
