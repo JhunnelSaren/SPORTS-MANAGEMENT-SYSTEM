@@ -181,7 +181,7 @@ export function openDynamicScoreModal(matchId) {
               : (e.raw_score ?? '');
           return `
             <div class="card" style="padding:0.75rem; background:var(--frame-bg);" data-entry-row data-participant-id="${esc(e.participant_id || '')}" data-athlete-id="${esc(e.athlete_id || '')}" data-team-id="${esc(e.team_id || '')}" data-name="${esc(e.name)}">
-              <div style="display:grid; grid-template-columns:64px 1.2fr 1.2fr 110px; gap:0.5rem; align-items:center;">
+              <div class="race-entry-grid">
                 <input type="number" class="ent-lane" min="1" value="${Number(e.lane || idx + 1)}" title="Lane">
                 <strong>${esc(e.name)}</strong>
                 ${criteriaList.length

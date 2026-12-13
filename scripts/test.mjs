@@ -57,12 +57,14 @@ const env = {
 };
 
 let pythonBin = null;
+const probeScript =
+  'import importlib.util as u; raise SystemExit(0 if u.find_spec("pytest") and u.find_spec("fastapi") and u.find_spec("pydantic") else 1)';
 for (const bin of listPythonCandidates()) {
-  const probe = spawnSync(bin, ['-c', 'import pytest, fastapi, pydantic'], {
+  const probe = spawnSync(bin, ['-c', probeScript], {
     cwd: ROOT_DIR,
     env,
     stdio: 'pipe',
-    timeout: 15000,
+    timeout: 30000,
   });
   if (!probe.error && probe.status === 0) {
     pythonBin = bin;

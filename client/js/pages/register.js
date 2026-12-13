@@ -24,7 +24,7 @@ if (ready) {
         username: form.username.value,
         email: form.email.value.trim(),
         password: form.password.value,
-        role: form.role.value,
+        role: 'athlete',
       });
       if (res.session) {
         window.location.href = './dashboard.html';

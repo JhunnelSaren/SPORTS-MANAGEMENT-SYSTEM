@@ -6,7 +6,7 @@
  *   - Athlete: Schedule (view), Bracket Tree (view)
  */
 
-import { SCORING_TYPE_LABELS } from '../config.js';
+import { BRACKET_TYPE_LABELS, SCORING_TYPE_LABELS, SCORING_TYPE_SHORT, BRACKET_TYPE_SHORT, formatSportDropdownLabel, getSportBracketType } from '../config.js';
 import {
   can,
   getActiveEvent,
@@ -19,6 +19,7 @@ import {
   state,
 } from '../state.js';
 import {
+  bindSearchInput,
   closeModal,
   esc,
   fmtDateTime,
@@ -37,8 +38,30 @@ export const matchesActions = {
   'open-score-modal': (el) => openDynamicScoreModal(el.dataset.matchId),
   'open-schedule-match': () => openScheduleMatchModal(),
   'open-edit-match': (el) => openEditMatchModal(el.dataset.matchId),
-  'open-generate-modal': (el) => openAutoGenerateModal(el.dataset.sportId || '', el.dataset.mode || 'single_elimination'),
+  'open-generate-modal': (el) => openAutoGenerateModal(el.dataset.sportId || '', el.dataset.mode || 'auto'),
   'quick-announce-schedule': () => openAnnouncementModal(null, 'schedule'),
+  'announce-match': (el) => {
+    const m = state.matches.find((x) => x.id === el.dataset.matchId);
+    if (!m) return;
+    const sp = getSport(m.sport_id);
+    const vn = getVenue(m.venue_id);
+    const tA = getTeam(m.team_a_id);
+    const tB = getTeam(m.team_b_id);
+    const matchup = m.match_format === 'heat_race'
+      ? `${sp?.name || 'Heat'} (${m.bracket_slot || 'Multi-Lane'})`
+      : `${tA?.name || 'TBD'} vs ${tB?.name || 'TBD'}`;
+    openAnnouncementModal(null, 'schedule', {
+      category: 'schedule',
+      tournament_id: m.tournament_id,
+      sport_id: m.sport_id,
+      venue_name: vn?.name || '',
+      event_datetime: m.scheduled_start,
+      target_role: 'all',
+      priority: 'important',
+      title: `${sp?.name || 'Match'} Schedule: ${matchup}`,
+      body: `Division: ${m.division || 'Open'}\nSlot: ${m.bracket_slot || `R${m.round_number}-M${m.match_number}`}\nTeams/Players report at least 15 minutes before start.`,
+    });
+  },
   'clear-sport-bracket': async (el) => {
     const activeEv = getActiveEvent();
     const spId = el.dataset.sportId;
@@ -113,9 +136,18 @@ export function renderMatchesModule() {
   const evSports = getEventSports(activeEv);
 
   const allEvMatches = state.matches.filter((m) => !activeEv || m.tournament_id === activeEv.id);
+  const q = (state.filters.matchSearch || '').trim().toLowerCase();
   const evMatches = allEvMatches.filter((m) => {
     if (state.filters.matchSportId && m.sport_id !== state.filters.matchSportId) return false;
-    if (state.filters.matchStatus && m.status !== state.filters.matchStatus) return false;
+    if (sub === 'schedule' && state.filters.matchStatus && m.status !== state.filters.matchStatus) return false;
+    if (q && sub !== 'brackets') {
+      const sp = getSport(m.sport_id);
+      const vn = getVenue(m.venue_id);
+      const tA = getTeam(m.team_a_id);
+      const tB = getTeam(m.team_b_id);
+      const hay = `${sp?.name || ''} ${m.division || ''} ${m.bracket_slot || ''} ${vn?.name || ''} ${tA?.name || ''} ${tB?.name || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
 
@@ -135,7 +167,7 @@ export function renderMatchesModule() {
 
   const sportOpts = `
     <option value="">All Included Sports</option>
-    ${evSports.map((s) => `<option value="${esc(s.id)}" ${state.filters.matchSportId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+    ${evSports.map((s) => `<option value="${esc(s.id)}" ${state.filters.matchSportId === s.id ? 'selected' : ''}>${esc(formatSportDropdownLabel(s))}</option>`).join('')}
   `;
 
   let bodyHtml = '';
@@ -157,7 +189,7 @@ export function renderMatchesModule() {
         <div class="toolbar">
           <button type="button" class="btn btn-secondary btn-sm" data-action="quick-announce-schedule">+ Announce Schedule</button>
           <button type="button" class="btn btn-secondary btn-sm" data-action="open-schedule-match">+ Schedule Match</button>
-          <button type="button" class="btn btn-cerulean btn-sm" data-action="open-generate-modal" data-sport-id="${esc(sub === 'brackets' ? (state.filters.bracketSportId || '') : (state.filters.matchSportId || ''))}" data-mode="single_elimination">+ Generate Bracket</button>
+          <button type="button" class="btn btn-cerulean btn-sm" data-action="open-generate-modal" data-sport-id="${esc(sub === 'brackets' ? (state.filters.bracketSportId || '') : (state.filters.matchSportId || ''))}" data-mode="auto">+ Generate Bracket</button>
         </div>
       ` : ''}
     </div>
@@ -166,7 +198,8 @@ export function renderMatchesModule() {
 
     <div class="toolbar">
       <select id="matches-event-select" aria-label="Filter by Event" style="max-inline-size:240px;">${eventOpts}</select>
-      ${sub !== 'brackets' ? `<select id="matches-sport-select" aria-label="Filter by Sport" style="max-inline-size:220px;">${sportOpts}</select>` : ''}
+      ${sub !== 'brackets' ? `<input type="search" id="matches-search" placeholder="Search team, venue, slot, or sport..." value="${esc(state.filters.matchSearch || '')}" style="max-inline-size:260px;">` : ''}
+      ${sub !== 'brackets' ? `<select id="matches-sport-select" aria-label="Filter by Sport" style="max-inline-size:330px;">${sportOpts}</select>` : ''}
       ${sub === 'schedule' ? `
         <select id="matches-status-select" aria-label="Filter by Status" style="max-inline-size:170px;">
           <option value="">All Statuses</option>
@@ -196,6 +229,7 @@ export function renderMatchesModule() {
     try { localStorage.setItem('sp_active_event_id', state.activeEventId); } catch {}
     renderMatchesModule();
   });
+  bindSearchInput('matches-search', (val) => { state.filters.matchSearch = val; }, renderMatchesModule);
   document.getElementById('matches-sport-select')?.addEventListener('change', (e) => {
     state.filters.matchSportId = e.target.value;
     renderMatchesModule();
@@ -277,6 +311,7 @@ function renderScheduleSubView(matches, activeEv) {
                   <td data-label="Actions">
                     <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
                       ${(m.match_format === 'heat_race' || (m.team_a_id && m.team_b_id)) ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-score-modal" data-match-id="${esc(m.id)}">Score</button>` : ''}
+                      ${can('admin') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="announce-match" data-match-id="${esc(m.id)}">Announce</button>` : ''}
                       ${can('admin') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-match" data-match-id="${esc(m.id)}">Edit</button>` : ''}
                       ${can('admin') && m.status !== 'completed' && m.status !== 'cancelled' ? `<button type="button" class="btn btn-secondary btn-sm" data-action="cancel-match" data-match-id="${esc(m.id)}">Cancel</button>` : ''}
                       ${can('admin') ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-match" data-match-id="${esc(m.id)}">Del</button>` : ''}
@@ -408,6 +443,10 @@ function renderBracketSubView(allEvMatches, evSports, activeEv) {
     .filter((m) => m.sport_id === chosenSport && m.match_format === 'round_robin')
     .sort((a, b) => (a.round_number - b.round_number) || (a.match_number - b.match_number));
 
+  const heats = allEvMatches
+    .filter((m) => m.sport_id === chosenSport && m.match_format === 'heat_race')
+    .sort((a, b) => (a.round_number - b.round_number) || (a.match_number - b.match_number));
+
   let bracketBody = '';
 
   if (elim.length) {
@@ -432,7 +471,7 @@ function renderBracketSubView(allEvMatches, evSports, activeEv) {
           </div>
           ${can('admin') ? `
             <div class="toolbar">
-              <button type="button" class="btn btn-secondary btn-sm" data-action="open-generate-modal" data-sport-id="${esc(chosenSport)}" data-mode="single_elimination">Regenerate</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="open-generate-modal" data-sport-id="${esc(chosenSport)}" data-mode="auto">Regenerate</button>
               <button type="button" class="btn btn-danger btn-sm" data-action="clear-sport-bracket" data-sport-id="${esc(chosenSport)}" data-format="single_elimination">Clear Bracket</button>
             </div>
           ` : ''}
@@ -477,9 +516,9 @@ function renderBracketSubView(allEvMatches, evSports, activeEv) {
                           <div class="hint" style="margin-block-start:0.35rem;">
                             ${isBye ? 'Auto-advanced to next round' : `${esc(vn?.name || 'Venue TBD')} · ${fmtDateTime(m.scheduled_start)}`}
                           </div>
-                          ${!isBye && can('admin', 'scorekeeper') && m.team_a_id && m.team_b_id ? `
-                            <div style="margin-block-start:0.45rem; display:flex; gap:0.35rem;">
-                              <button type="button" class="btn btn-cerulean btn-sm" data-action="open-score-modal" data-match-id="${esc(m.id)}">${m.status === 'completed' ? 'Edit Score' : 'Score Match'}</button>
+                          ${!isBye && (can('admin') || (can('admin', 'scorekeeper') && m.team_a_id && m.team_b_id)) ? `
+                            <div style="margin-block-start:0.45rem; display:flex; gap:0.35rem; flex-wrap:wrap;">
+                              ${can('admin', 'scorekeeper') && m.team_a_id && m.team_b_id ? `<button type="button" class="btn btn-cerulean btn-sm" data-action="open-score-modal" data-match-id="${esc(m.id)}">${m.status === 'completed' ? 'Edit Score' : 'Score Match'}</button>` : ''}
                               ${can('admin') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-match" data-match-id="${esc(m.id)}">Time/Venue</button>` : ''}
                             </div>
                           ` : ''}
@@ -537,8 +576,11 @@ function renderBracketSubView(allEvMatches, evSports, activeEv) {
                         ${renderBracketTeamRow(tA, m.winner_team_id && m.winner_team_id === m.team_a_id, false, sc.a)}
                         ${renderBracketTeamRow(tB, m.winner_team_id && m.winner_team_id === m.team_b_id, false, sc.b)}
                         <div class="hint" style="margin-block-start:0.35rem;">${esc(getVenue(m.venue_id)?.name || 'Venue TBD')} · ${fmtDateTime(m.scheduled_start)}</div>
-                        ${can('admin', 'scorekeeper') && m.team_a_id && m.team_b_id ? `
-                          <div style="margin-block-start:0.4rem;"><button type="button" class="btn btn-secondary btn-sm" data-action="open-score-modal" data-match-id="${esc(m.id)}">Score</button></div>
+                        ${can('admin') || (can('admin', 'scorekeeper') && m.team_a_id && m.team_b_id) ? `
+                          <div style="margin-block-start:0.4rem; display:flex; gap:0.35rem; flex-wrap:wrap;">
+                            ${can('admin', 'scorekeeper') && m.team_a_id && m.team_b_id ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-score-modal" data-match-id="${esc(m.id)}">Score</button>` : ''}
+                            ${can('admin') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-match" data-match-id="${esc(m.id)}">Time/Venue</button>` : ''}
+                          </div>
                         ` : ''}
                       </article>
                     `;
@@ -552,7 +594,43 @@ function renderBracketSubView(allEvMatches, evSports, activeEv) {
     `;
   }
 
-  if (!elim.length && !rr.length) {
+  if (heats.length) {
+    bracketBody += `
+      <div class="card">
+        <div class="card-header-row">
+          <div>
+            <strong style="font-size:1.05rem;">${esc(sportObj?.name || 'Sport')} · Multi-Lane Heat Sheets</strong>
+            <div class="hint">${heats.length} heat(s) generated</div>
+          </div>
+          ${can('admin') ? `
+            <div class="toolbar">
+              <button type="button" class="btn btn-danger btn-sm" data-action="clear-sport-bracket" data-sport-id="${esc(chosenSport)}" data-format="heat_race">Clear Heats</button>
+            </div>
+          ` : ''}
+        </div>
+        <div class="card-grid">
+          ${heats.map((m) => `
+            <article class="bracket-card">
+              <div class="bracket-slot-header">
+                <span>${esc(m.bracket_slot || `Heat ${m.match_number}`)}</span>
+                ${statusBadgeHtml(m.status)}
+              </div>
+              <div class="small" style="font-weight:600;">${esc(formatScoreSummary(m, sportObj))}</div>
+              <div class="hint">${esc(getVenue(m.venue_id)?.name || 'Venue TBD')} · ${fmtDateTime(m.scheduled_start)}</div>
+              ${can('admin', 'scorekeeper') ? `
+                <div style="margin-block-start:0.45rem; display:flex; gap:0.35rem; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-cerulean btn-sm" data-action="open-score-modal" data-match-id="${esc(m.id)}">Score Heat</button>
+                  ${can('admin') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-match" data-match-id="${esc(m.id)}">Time/Venue</button>` : ''}
+                </div>
+              ` : ''}
+            </article>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  if (!elim.length && !rr.length && !heats.length) {
     bracketBody = `
       <div class="card" style="text-align:center; padding:2.25rem 1.5rem;">
         <h2 style="margin-block-end:0.35rem;">No Bracket Yet for ${esc(sportObj?.name || 'This Sport')}</h2>
@@ -589,7 +667,7 @@ function openScheduleMatchModal() {
         <div class="field">
           <label for="sm-sport">Sport *</label>
           <select id="sm-sport" required>
-            ${evSports.map((s) => `<option value="${esc(s.id)}" ${state.filters.matchSportId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+            ${evSports.map((s) => `<option value="${esc(s.id)}" ${state.filters.matchSportId === s.id ? 'selected' : ''}>${esc(formatSportDropdownLabel(s))}</option>`).join('')}
           </select>
         </div>
         <div class="field"><label for="sm-div">Division *</label><select id="sm-div" required></select></div>
@@ -661,8 +739,13 @@ function openScheduleMatchModal() {
     h2hBox.hidden = isHeat;
     heatBox.hidden = !isHeat;
   };
-  spSel.addEventListener('change', syncForm);
+  const FORMAT_FOR_BRACKET = { heats: 'heat_race', round_robin: 'round_robin', single_elimination: 'single_elimination' };
+  spSel.addEventListener('change', () => {
+    fmtSel.value = FORMAT_FOR_BRACKET[getSportBracketType(getSport(spSel.value))] || 'head_to_head';
+    syncForm();
+  });
   fmtSel.addEventListener('change', syncForm);
+  fmtSel.value = FORMAT_FOR_BRACKET[getSportBracketType(getSport(spSel.value))] || 'head_to_head';
   syncForm();
 
   const buildPayload = () => {
@@ -736,9 +819,31 @@ function openEditMatchModal(matchId) {
   if (!m) return;
   const sp = getSport(m.sport_id);
   const availVenues = state.venues.filter((v) => v.status !== 'maintenance' || v.id === m.venue_id);
+  const isHeat = m.match_format === 'heat_race';
+  const sportTeams = state.teams.filter(
+    (t) => t.tournament_id === m.tournament_id && t.sport_id === m.sport_id && (t.status === 'active' || t.id === m.team_a_id || t.id === m.team_b_id)
+  );
 
   openModal(`Edit Schedule · ${m.bracket_slot || sp?.name || 'Match'}`, `
     <form id="edit-match-form">
+      ${!isHeat ? `
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="em-team-a">Team A</label>
+            <select id="em-team-a" ${m.status === 'completed' ? 'disabled' : ''}>
+              <option value="">TBD</option>
+              ${sportTeams.map((t) => `<option value="${esc(t.id)}" ${t.id === m.team_a_id ? 'selected' : ''}>${esc(t.name)} (${esc(t.division)})</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="em-team-b">Team B</label>
+            <select id="em-team-b" ${m.status === 'completed' ? 'disabled' : ''}>
+              <option value="">TBD</option>
+              ${sportTeams.map((t) => `<option value="${esc(t.id)}" ${t.id === m.team_b_id ? 'selected' : ''}>${esc(t.name)} (${esc(t.division)})</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      ` : ''}
       <div class="form-grid-2">
         <div class="field">
           <label for="em-venue">Venue</label>
@@ -760,8 +865,28 @@ function openEditMatchModal(matchId) {
         <div class="field"><label for="em-start">Start *</label><input type="datetime-local" id="em-start" value="${toLocalInputValue(new Date(m.scheduled_start))}" required></div>
         <div class="field"><label for="em-end">End *</label><input type="datetime-local" id="em-end" value="${toLocalInputValue(new Date(m.scheduled_end))}" required></div>
       </div>
+      <div class="form-grid-2">
+        <div class="field">
+          <label for="em-format">Match Format</label>
+          <select id="em-format">
+            ${[['head_to_head', 'Head-to-Head'], ['round_robin', 'Round-Robin'], ['single_elimination', 'Single Elimination'], ['heat_race', 'Heat / Multi-Lane']].map(([v, l]) => `<option value="${v}" ${m.match_format === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="em-div">Division</label>
+          <select id="em-div">
+            ${(sp?.divisions?.length ? sp.divisions : ['Open']).concat(m.division && !(sp?.divisions || []).includes(m.division) ? [m.division] : []).map((d) => `<option value="${esc(d)}" ${d === m.division ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label for="em-round">Round #</label><input type="number" id="em-round" min="1" value="${esc(m.round_number ?? 1)}"></div>
+        <div class="field"><label for="em-matchno">Match #</label><input type="number" id="em-matchno" min="1" value="${esc(m.match_number ?? 1)}"></div>
+      </div>
       <div class="field"><label for="em-slot">Bracket / Slot Label</label><input id="em-slot" value="${esc(m.bracket_slot || '')}"></div>
       <div class="field"><label for="em-notes">Notes</label><textarea id="em-notes">${esc(m.notes || '')}</textarea></div>
+      <label class="checkbox-row" style="margin-block:0.3rem;">
+        <input type="checkbox" id="em-strict-roster">
+        <span>Enforce minimum active player roster count</span>
+      </label>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>
         <button type="submit" class="btn btn-primary">Save Schedule</button>
@@ -772,14 +897,24 @@ function openEditMatchModal(matchId) {
   document.getElementById('edit-match-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await state.api.updateMatch(m.id, {
+      const payload = {
         venue_id: document.getElementById('em-venue').value || null,
         status: document.getElementById('em-status').value,
         scheduled_start: new Date(document.getElementById('em-start').value).toISOString(),
         scheduled_end: new Date(document.getElementById('em-end').value).toISOString(),
         bracket_slot: document.getElementById('em-slot').value.trim() || null,
         notes: document.getElementById('em-notes').value.trim() || null,
-      });
+        match_format: document.getElementById('em-format').value,
+        division: document.getElementById('em-div').value,
+        round_number: Number(document.getElementById('em-round').value) || 1,
+        match_number: Number(document.getElementById('em-matchno').value) || 1,
+        skip_roster_check: !document.getElementById('em-strict-roster').checked,
+      };
+      if (!isHeat && m.status !== 'completed') {
+        payload.team_a_id = document.getElementById('em-team-a').value || null;
+        payload.team_b_id = document.getElementById('em-team-b').value || null;
+      }
+      await state.api.updateMatch(m.id, payload);
       toast('Match schedule updated!', 'success');
       closeModal();
       await loadAllData();
@@ -790,7 +925,7 @@ function openEditMatchModal(matchId) {
   });
 }
 
-function openAutoGenerateModal(preselectSportId = '', preselectMode = 'single_elimination') {
+function openAutoGenerateModal(preselectSportId = '', preselectMode = 'auto') {
   const activeEv = getActiveEvent();
   if (!activeEv) return toast('Create an Event first.', 'warning');
   const evSports = getEventSports(activeEv);
@@ -804,18 +939,19 @@ function openAutoGenerateModal(preselectSportId = '', preselectMode = 'single_el
         <div class="field">
           <label for="ag-mode">Format *</label>
           <select id="ag-mode" required>
-            <option value="single_elimination" ${preselectMode === 'single_elimination' ? 'selected' : ''}>Single-Elimination Bracket (with auto-BYEs)</option>
-            <option value="round_robin" ${preselectMode === 'round_robin' ? 'selected' : ''}>Round-Robin Pool Schedule</option>
-            <option value="heats" ${preselectMode === 'heats' ? 'selected' : ''}>Multi-Lane Heat Sheets</option>
+            <option value="single_elimination">Single-Elimination Bracket (with auto-BYEs)</option>
+            <option value="round_robin">Round-Robin Pool Schedule</option>
+            <option value="heats">Multi-Lane Heat Sheets</option>
           </select>
         </div>
         <div class="field">
           <label for="ag-sport">Sport *</label>
           <select id="ag-sport" required>
-            ${evSports.map((s) => `<option value="${esc(s.id)}" ${s.id === preselectSportId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+            ${evSports.map((s) => `<option value="${esc(s.id)}" ${s.id === preselectSportId ? 'selected' : ''}>${esc(formatSportDropdownLabel(s))}</option>`).join('')}
           </select>
         </div>
-        <div class="field"><label for="ag-div">Division *</label><select id="ag-div" required></select></div>
+        <div id="ag-sport-info" class="status-banner" style="grid-column:1/-1; margin:0;"></div>
+      <div class="field"><label for="ag-div">Division *</label><select id="ag-div" required></select></div>
         <div class="field"><label for="ag-start">First Game Start *</label><input type="datetime-local" id="ag-start" value="${toLocalInputValue(startDefault)}" required></div>
         <div class="field"><label for="ag-dur">Duration (min)</label><input type="number" id="ag-dur" min="5" value="60" required></div>
         <div class="field"><label for="ag-buf">Buffer (min)</label><input type="number" id="ag-buf" min="0" value="15" required></div>
@@ -891,9 +1027,18 @@ function openAutoGenerateModal(preselectSportId = '', preselectMode = 'single_el
     const isHeat = modeSel.value === 'heats';
     teamsWrap.hidden = isHeat;
     athWrap.hidden = !isHeat;
+    const infoEl = document.getElementById('ag-sport-info');
+    if (infoEl) {
+      const own = getSportBracketType(sp);
+      infoEl.innerHTML = `<strong>${esc(sp?.name || '')}</strong> · Scoring: <strong>${esc(SCORING_TYPE_SHORT[sp?.scoring_type] || sp?.scoring_type || '')}</strong> · Default bracketing: <strong>${esc(BRACKET_TYPE_SHORT[own] || '')}</strong>${modeSel.value !== own ? ' <span class="hint">(overridden)</span>' : ''}`;
+    }
+  };
+  const applySportBracket = () => {
+    modeSel.value = getSportBracketType(getSport(spSel.value));
+    syncGen();
   };
   modeSel.addEventListener('change', syncGen);
-  spSel.addEventListener('change', syncGen);
+  spSel.addEventListener('change', applySportBracket);
   document.getElementById('ag-shuffle-btn').addEventListener('click', () => {
     for (let i = orderedSportTeams.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -902,7 +1047,12 @@ function openAutoGenerateModal(preselectSportId = '', preselectMode = 'single_el
     renderTeamOptions();
     toast('Team seed order shuffled!', 'info');
   });
-  syncGen();
+  if (preselectMode && preselectMode !== 'auto') {
+    modeSel.value = preselectMode;
+    syncGen();
+  } else {
+    applySportBracket();
+  }
 
   document.getElementById('autogen-form').addEventListener('submit', async (e) => {
     e.preventDefault();

@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:path';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -59,13 +58,15 @@ function listPythonCandidates() {
 }
 
 function findWorkingPython(env) {
+  const probeScript =
+    'import importlib.util as u; raise SystemExit(0 if u.find_spec("fastapi") and u.find_spec("uvicorn") else 1)';
   for (const bin of listPythonCandidates()) {
-    const probe = spawnSync(bin, ['-c', 'import fastapi, uvicorn'], {
+    const probe = spawnSync(bin, ['-c', probeScript], {
       cwd: __dirname,
       env,
       stdio: 'pipe',
       encoding: 'utf-8',
-      timeout: 15000,
+      timeout: 30000,
     });
     if (!probe.error && probe.status === 0) {
       return bin;

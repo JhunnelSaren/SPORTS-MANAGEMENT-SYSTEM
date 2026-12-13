@@ -181,6 +181,25 @@ export function closeModal() {
   if (modalBodyEl) modalBodyEl.innerHTML = '';
 }
 
+export function bindSearchInput(inputId, onUpdate, rerenderFn) {
+  const el = document.getElementById(inputId);
+  if (!el) return;
+  el.addEventListener('input', async (e) => {
+    const pos = e.target.selectionStart ?? e.target.value.length;
+    onUpdate(e.target.value);
+    await rerenderFn();
+    const next = document.getElementById(inputId);
+    if (next) {
+      next.focus();
+      if (typeof next.setSelectionRange === 'function') {
+        try {
+          next.setSelectionRange(pos, pos);
+        } catch {}
+      }
+    }
+  });
+}
+
 export function formatScoreSummary(match, sport) {
   const sd = match.score_details || {};
   if (sd.bye) return 'BYE';
@@ -232,7 +251,7 @@ export function renderMatchCompactRow(m) {
       </div>
       <div style="display:flex; align-items:center; gap:0.4rem; flex-shrink:0;">
         <span class="badge badge-cerulean tabular-nums">${esc(scoreText)}</span>
-        ${can('admin', 'scorekeeper') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-score-modal" data-match-id="${esc(m.id)}">Score</button>` : ''}
+        ${can('admin', 'scorekeeper') && (m.match_format === 'heat_race' || (m.team_a_id && m.team_b_id)) ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-score-modal" data-match-id="${esc(m.id)}">Score</button>` : ''}
       </div>
     </div>
   `;

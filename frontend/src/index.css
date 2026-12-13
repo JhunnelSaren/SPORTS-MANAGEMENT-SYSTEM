@@ -1,0 +1,77 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --scsms-navy: #142B4A;
+  --scsms-blue: #2563EB;
+  --scsms-amber: #F59E0B;
+  --scsms-bg: #F8FAFC;
+  --scsms-card: #FFFFFF;
+  --scsms-text: #1E293B;
+}
+
+body {
+  background-color: var(--scsms-bg);
+  color: var(--scsms-text);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+/* Native <dialog> modal scroll containment (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: min(94vw, 48rem);
+  max-height: 92dvh;
+}
+
+dialog::backdrop {
+  background: rgba(15, 33, 57, 0.58);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Accessible focus indicator */
+:focus-visible {
+  outline: 2px solid #2563EB;
+  outline-offset: 2px;
+}
+
+/* Responsive data table container & sticky headers */
+.sc-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.sc-table-wrapper table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.sc-table-wrapper thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+/* Form validation after interaction */
+input:user-invalid,
+select:user-invalid,
+textarea:user-invalid {
+  border-color: #ef4444;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

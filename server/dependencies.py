@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 import re
 import sys
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -54,22 +59,84 @@ def get_db(credentials: Optional[HTTPAuthorizationCredentials] = Depends(securit
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
 
+_AUTH_CACHE_LOCK = threading.Lock()
+_AUTH_CACHE: dict[str, tuple[float, "AuthUser"]] = {}
+_AUTH_VERIFY_TTL_SECONDS = 12.0
+
+
+def invalidate_auth_cache(user_id: Optional[str] = None) -> None:
+    """Clear cached JWT-to-AuthUser entries cleanly when an account or role changes."""
+    with _AUTH_CACHE_LOCK:
+        if user_id is None:
+            _AUTH_CACHE.clear()
+            return
+        stale_keys = [k for k, (_, u) in _AUTH_CACHE.items() if u.id == str(user_id)]
+        for k in stale_keys:
+            _AUTH_CACHE.pop(k, None)
+
+
+def _jwt_expiry_timestamp(token: str) -> Optional[float]:
+    try:
+        parts = token.split(".")
+        if len(parts) < 2:
+            return None
+        b64 = parts[1] + ("=" * ((4 - len(parts[1]) % 4) % 4))
+        claims = json.loads(base64.urlsafe_b64decode(b64.encode("ascii")).decode("utf-8"))
+        exp = claims.get("exp")
+        return float(exp) if isinstance(exp, (int, float)) else None
+    except Exception:
+        return None
+
+
 def get_optional_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
 ) -> Optional[AuthUser]:
     if not credentials or not credentials.credentials:
         return None
     token = credentials.credentials
-    try:
-        auth_client = get_supabase_auth_client()
-        user_resp = auth_client.auth.get_user(token)
-    except DatabaseNotConfiguredError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired access token.") from exc
+    token_key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now_wall = time.time()
+    now_mono = time.monotonic()
 
-    sb_user = getattr(user_resp, "user", None)
-    if sb_user is None:
+    exp_ts = _jwt_expiry_timestamp(token)
+    if exp_ts is not None and now_wall >= exp_ts:
+        with _AUTH_CACHE_LOCK:
+            _AUTH_CACHE.pop(token_key, None)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired access token.")
+
+    with _AUTH_CACHE_LOCK:
+        cached = _AUTH_CACHE.get(token_key)
+        if cached and now_mono < cached[0]:
+            cached_user = cached[1]
+            return AuthUser(
+                id=cached_user.id,
+                email=cached_user.email,
+                role=cached_user.role,
+                full_name=cached_user.full_name,
+                access_token=token,
+                username=cached_user.username,
+                is_active=cached_user.is_active,
+            )
+
+    sb_user = None
+    last_exc: Optional[Exception] = None
+    for attempt in range(2):
+        try:
+            auth_client = get_supabase_auth_client()
+            user_resp = auth_client.auth.get_user(token)
+            sb_user = getattr(user_resp, "user", None)
+            last_exc = None
+            break
+        except DatabaseNotConfiguredError as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired access token.") from exc
+        except Exception as exc:
+            last_exc = exc
+            if "invalid" in str(exc).lower() or "expired" in str(exc).lower() or "jwt" in str(exc).lower():
+                break
+
+    if last_exc is not None or sb_user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired access token.")
 
     db = get_scoped_client(token)
@@ -90,7 +157,7 @@ def get_optional_user(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="This account has been deactivated by an administrator.",
             )
-        return AuthUser(
+        auth_user = AuthUser(
             id=str(prof["id"]),
             email=prof.get("email") or getattr(sb_user, "email", "") or "",
             role=prof.get("role", "athlete"),
@@ -99,16 +166,29 @@ def get_optional_user(
             username=prof.get("username"),
             is_active=bool(prof.get("is_active", True)),
         )
+    else:
+        meta = getattr(sb_user, "user_metadata", None) or {}
+        auth_user = AuthUser(
+            id=str(sb_user.id),
+            email=getattr(sb_user, "email", "") or "",
+            role="athlete",
+            full_name=meta.get("full_name", "User"),
+            access_token=token,
+            username=meta.get("username"),
+        )
 
-    meta = getattr(sb_user, "user_metadata", None) or {}
-    return AuthUser(
-        id=str(sb_user.id),
-        email=getattr(sb_user, "email", "") or "",
-        role=meta.get("role", "athlete"),
-        full_name=meta.get("full_name", "User"),
-        access_token=token,
-        username=meta.get("username"),
-    )
+    ttl = _AUTH_VERIFY_TTL_SECONDS
+    if exp_ts is not None:
+        ttl = min(ttl, max(1.0, exp_ts - time.time()))
+    with _AUTH_CACHE_LOCK:
+        if len(_AUTH_CACHE) >= 256:
+            expired = [k for k, (exp, _) in _AUTH_CACHE.items() if now_mono >= exp]
+            for k in expired:
+                _AUTH_CACHE.pop(k, None)
+            if len(_AUTH_CACHE) >= 256:
+                _AUTH_CACHE.clear()
+        _AUTH_CACHE[token_key] = (now_mono + ttl, auth_user)
+    return auth_user
 
 
 def get_current_user(user: Optional[AuthUser] = Depends(get_optional_user)) -> AuthUser:

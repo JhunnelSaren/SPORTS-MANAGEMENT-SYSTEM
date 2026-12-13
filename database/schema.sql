@@ -54,10 +54,7 @@ DECLARE
     requested_role text;
     display_name text;
 BEGIN
-    requested_role := lower(coalesce(new.raw_user_meta_data ->> 'role', 'athlete'));
-    IF requested_role NOT IN ('admin', 'scorekeeper', 'athlete') THEN
-        requested_role := 'athlete';
-    END IF;
+    requested_role := 'athlete';
 
     display_name := coalesce(
         nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''),
@@ -227,6 +224,9 @@ CREATE TABLE IF NOT EXISTS public.team_rosters (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_athlete_active_tournament_sport
     ON public.team_rosters (tournament_id, sport_id, athlete_id)
     WHERE is_active = true;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_team_jersey
+    ON public.team_rosters (team_id, jersey_number)
+    WHERE is_active = true AND jersey_number IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_rosters_team ON public.team_rosters(team_id);
 
 -- ----------------------------------------------------------------------------
@@ -423,10 +423,11 @@ ALTER TABLE public.equipment ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.equipment_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
 
--- Profiles
+-- Profiles (Self read or Admin read)
 DROP POLICY IF EXISTS "profiles_read_authenticated" ON public.profiles;
 CREATE POLICY "profiles_read_authenticated" ON public.profiles
-    FOR SELECT TO authenticated USING (true);
+    FOR SELECT TO authenticated
+    USING (id = (SELECT auth.uid()) OR private.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS "profiles_update_self_or_admin" ON public.profiles;
 CREATE POLICY "profiles_update_self_or_admin" ON public.profiles

@@ -71,18 +71,31 @@ export async function refreshAuthConnectionStatus() {
 
   const sbReady = isSupabaseConfigured();
   let apiText = 'API Server offline';
+  let allHealthy = sbReady;
   try {
     const res = await fetch(`${cfg.API_BASE_URL}/api/health`);
     if (res.ok) {
       const data = await res.json();
-      apiText = data.supabase_configured ? 'PostgreSQL & API Connected' : 'API Connected';
+      if (data.database_connected) {
+        apiText = `PostgreSQL Connected · ${data.db_host || 'Supabase'}`;
+        allHealthy = sbReady;
+      } else if (data.supabase_configured) {
+        apiText = `API online · Database unreachable (${data.db_host || 'check Supabase'})`;
+        allHealthy = false;
+      } else {
+        apiText = 'API Connected (Database Setup Needed)';
+        allHealthy = false;
+      }
+    } else {
+      allHealthy = false;
     }
   } catch {
     apiText = 'Start backend via: npm run dev';
+    allHealthy = false;
   }
 
-  badgeEl.textContent = sbReady ? 'Live Connected' : 'Setup Needed';
-  badgeEl.className = sbReady ? 'badge badge-mint' : 'badge badge-warning';
+  badgeEl.textContent = allHealthy ? 'Live Connected' : 'Setup Needed';
+  badgeEl.className = allHealthy ? 'badge badge-mint' : 'badge badge-warning';
   hintEl.textContent = apiText;
 }
 

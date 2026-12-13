@@ -242,6 +242,11 @@ class RosterAddRequest(BaseModel):
     role_in_team: str = Field("Player", min_length=1, max_length=60)
 
 
+class RosterUpdateRequest(BaseModel):
+    jersey_number: Optional[int] = Field(None, ge=0, le=999)
+    role_in_team: Optional[str] = Field(None, min_length=1, max_length=60)
+
+
 # ----------------------------------------------------------------------------
 # Venues
 # ----------------------------------------------------------------------------
@@ -306,11 +311,26 @@ class MatchCreate(BaseModel):
 
 class MatchUpdate(BaseModel):
     venue_id: Optional[UUID] = None
+    division: Optional[str] = Field(None, min_length=1, max_length=80)
+    match_format: Optional[MatchFormat] = None
+    round_number: Optional[int] = Field(None, ge=1)
+    match_number: Optional[int] = Field(None, ge=1)
+    team_a_id: Optional[UUID] = None
+    team_b_id: Optional[UUID] = None
     scheduled_start: Optional[datetime] = None
     scheduled_end: Optional[datetime] = None
     status: Optional[MatchStatus] = None
     bracket_slot: Optional[str] = Field(None, max_length=40)
     notes: Optional[str] = None
+    skip_roster_check: bool = False
+
+    @model_validator(mode="after")
+    def validate_sides_and_times(self) -> "MatchUpdate":
+        if self.scheduled_start and self.scheduled_end and self.scheduled_end <= self.scheduled_start:
+            raise ValueError("scheduled_end must be after scheduled_start")
+        if self.team_a_id and self.team_b_id and self.team_a_id == self.team_b_id:
+            raise ValueError("team_a_id and team_b_id must be different teams")
+        return self
 
 
 class ConflictCheckRequest(BaseModel):
@@ -478,6 +498,17 @@ class EquipmentCreate(BaseModel):
         if self.available_quantity > self.total_quantity:
             raise ValueError("available_quantity cannot exceed total_quantity")
         return self
+
+
+class EquipmentUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=120)
+    sport_id: Optional[UUID] = None
+    category: Optional[str] = Field(None, min_length=1, max_length=60)
+    total_quantity: Optional[int] = Field(None, ge=0, le=10000)
+    available_quantity: Optional[int] = Field(None, ge=0, le=10000)
+    condition: Optional[Literal["new", "good", "fair", "damaged", "retired"]] = None
+    status: Optional[Literal["available", "checked_out", "maintenance"]] = None
+    notes: Optional[str] = None
 
 
 class EquipmentActionRequest(BaseModel):

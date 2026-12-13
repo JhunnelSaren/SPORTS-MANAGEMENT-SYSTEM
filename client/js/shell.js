@@ -25,6 +25,18 @@ import {
 import { closeModal, esc, fmtDateTime, getViewContainer, initSortableTables, statusBadgeHtml, toast } from './ui.js';
 import { openAnnouncementModal } from './modules/notices-modal.js';
 
+const NAV_ICONS = {
+  dashboard: '<path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/>',
+  events: '<path d="M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>',
+  matches: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/>',
+  rosters: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  operations: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+};
+
+function navIcon(id) {
+  return `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICONS[id] || ''}</svg>`;
+}
+
 const ALL_NAV_ITEMS = [
   { id: 'dashboard', href: './dashboard.html', label: 'Dashboard', roles: ['admin', 'scorekeeper', 'athlete'] },
   { id: 'events', href: './events.html', label: 'Events', roles: ['admin', 'athlete'] },
@@ -52,14 +64,32 @@ function renderTopbarHtml(activePage, userRole = 'athlete', brandName = 'SportPu
   const navLinks = navItems
     .map(
       (item) =>
-        `<a class="nav-pill" href="${item.href}" ${item.id === activePage ? 'aria-current="page"' : ''}>${esc(item.label)}</a>`
+        `<a class="nav-pill" href="${item.href}" ${item.id === activePage ? 'aria-current="page"' : ''}>${navIcon(item.id)}<span>${esc(item.label)}</span></a>`
     )
     .join('');
 
+  const roleShield = (ROLE_META[userRole] || ROLE_META.athlete).shield;
   return `
+    <div class="topbar-utility" role="status">
+      <div class="utility-left">
+        <span class="utility-dot" aria-hidden="true"></span>
+        <strong id="utility-brand">${esc(brandName)}</strong>
+        <span class="utility-sep" aria-hidden="true">|</span>
+        <span class="utility-event">Active Event: <strong id="utility-event-name">No event selected</strong></span>
+      </div>
+      <div class="utility-right">
+        <span class="utility-status"><span class="status-dot" aria-hidden="true"></span>Operational</span>
+        <time id="live-clock" class="tabular-nums" aria-label="Current time"></time>
+        <span class="role-shield">${esc(roleShield)}</span>
+      </div>
+    </div>
+
     <a class="brand-lockup" href="./dashboard.html">
       ${BRAND_SVG}
-      <span id="shell-brand-name">${esc(brandName)}</span>
+      <span class="brand-text">
+        <span id="shell-brand-name">${esc(brandName)}</span>
+        <span class="brand-sub">Sports &amp; Tournament Operations</span>
+      </span>
     </a>
 
     <button type="button" id="mobile-nav-btn" class="btn btn-secondary btn-sm mobile-nav-toggle" aria-expanded="false" aria-controls="primary-pill-nav">
@@ -93,6 +123,7 @@ function renderTopbarHtml(activePage, userRole = 'athlete', brandName = 'SportPu
           </div>
         </section>
       </div>
+      ${userRole === 'admin' ? `<a href="./operations.html#users" id="settings-link" class="btn btn-secondary btn-sm settings-btn">${navIcon('operations')}<span>Settings</span></a>` : ''}
       <button type="button" id="theme-toggle-btn" class="icon-circle-btn" aria-pressed="false" title="Toggle Dark Mode" aria-label="Toggle color theme">&#9788;</button>
       <div class="user-profile-chip">
         <span class="avatar-circle" id="user-initials">SP</span>
@@ -106,11 +137,22 @@ function renderTopbarHtml(activePage, userRole = 'athlete', brandName = 'SportPu
   `;
 }
 
+function updateUtilityEvent() {
+  const utilEvent = document.getElementById('utility-event-name');
+  if (!utilEvent) return;
+  const activeEv = (state.tournaments || []).find((t) => t.id === state.activeEventId);
+  utilEvent.textContent = activeEv ? activeEv.name : 'No event selected';
+}
+
 function syncNotificationCenter() {
   const brandEl = document.getElementById('shell-brand-name');
   if (brandEl && state.loginSettings?.brand_name) {
     brandEl.textContent = state.loginSettings.brand_name;
   }
+
+  const utilBrand = document.getElementById('utility-brand');
+  if (utilBrand && state.loginSettings?.brand_name) utilBrand.textContent = state.loginSettings.brand_name;
+  updateUtilityEvent();
 
   const badgeEl = document.getElementById('notif-badge');
   const listEl = document.getElementById('notif-pop-list');
@@ -188,6 +230,15 @@ export async function initModulePage({ activePage, render, actions = {} }) {
   if (topbarEl) topbarEl.innerHTML = renderTopbarHtml(activePage, auth.user.role);
 
   initColorSchemeController('#theme-toggle-btn');
+
+  const clockEl = document.getElementById('live-clock');
+  if (clockEl) {
+    const tick = () => {
+      clockEl.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    };
+    tick();
+    setInterval(tick, 1000);
+  }
   initModalDismissFallback();
   document.getElementById('dynamic-modal-close')?.addEventListener('click', closeModal);
 
@@ -252,6 +303,26 @@ export async function initModulePage({ activePage, render, actions = {} }) {
   });
 
   setShellSyncCallback(syncNotificationCenter);
+  document.addEventListener('change', () => setTimeout(updateUtilityEvent, 0));
+  document.addEventListener('click', () => setTimeout(updateUtilityEvent, 0));
+
+  const activeNavDef = ALL_NAV_ITEMS.find((item) => item.id === activePage);
+  if (activeNavDef && !activeNavDef.roles.includes(auth.user.role)) {
+    const container = getViewContainer();
+    if (container) {
+      container.innerHTML = `
+        <div class="card" style="text-align:center; padding:2.5rem 1.5rem; max-inline-size:620px; margin:1.5rem auto;">
+          <h1 style="margin-block-end:0.45rem;">Module Restricted for Your Role</h1>
+          <p class="muted">The <strong>${esc(activeNavDef.label)}</strong> workspace is not assigned to the <strong>${esc(roleMeta.shortTitle)}</strong> role.</p>
+          <div class="toolbar" style="justify-content:center; margin-block-start:1rem;">
+            <a href="./dashboard.html" class="btn btn-primary btn-sm">Back to Dashboard</a>
+            ${auth.user.role === 'scorekeeper' ? '<a href="./matches.html" class="btn btn-secondary btn-sm">Open Matches &amp; Scoring</a>' : ''}
+          </div>
+        </div>
+      `;
+    }
+    return;
+  }
 
   const runRender = async () => {
     await render();
@@ -270,17 +341,50 @@ export async function initModulePage({ activePage, render, actions = {} }) {
     const actionEl = e.target.closest('[data-action]');
     if (!actionEl) return;
     const handler = mergedActions[actionEl.dataset.action];
-    if (handler) await handler(actionEl);
+    if (!handler || actionEl.dataset.busy === '1') return;
+    actionEl.dataset.busy = '1';
+    try {
+      await handler(actionEl);
+    } finally {
+      if (actionEl.isConnected) delete actionEl.dataset.busy;
+    }
   });
 
-  try {
-    await loadAllData();
-    await runRender();
-  } catch (err) {
+  const bootWorkspace = async () => {
     const container = getViewContainer();
     if (container) {
-      container.innerHTML = `<div class="status-banner error">Could not load workspace: ${esc(err.message)}</div>`;
+      container.setAttribute('aria-busy', 'true');
+      container.innerHTML = `
+        <div class="loading-shell" role="status" aria-live="polite">
+          <div class="loading-spinner" aria-hidden="true"></div>
+          <div>
+            <strong>Loading Sports Workspace...</strong>
+            <div class="hint">Syncing events, teams, schedules, and notifications from Supabase.</div>
+          </div>
+        </div>
+      `;
     }
-    toast(err.message, 'error');
-  }
+    try {
+      await loadAllData();
+      if (container) container.removeAttribute('aria-busy');
+      await runRender();
+    } catch (err) {
+      if (container) {
+        container.removeAttribute('aria-busy');
+        container.innerHTML = `
+          <div class="status-banner error" role="alert" style="display:flex; justify-content:space-between; align-items:center; gap:0.85rem; flex-wrap:wrap;">
+            <div>
+              <strong>Could not load workspace data</strong>
+              <div class="small">${esc(err.message || 'Check that FastAPI and Supabase are reachable.')}</div>
+            </div>
+            <button type="button" id="retry-workspace-btn" class="btn btn-primary btn-sm">Retry Connection</button>
+          </div>
+        `;
+        document.getElementById('retry-workspace-btn')?.addEventListener('click', bootWorkspace);
+      }
+      toast(err.message || 'Failed to load workspace.', 'error');
+    }
+  };
+
+  await bootWorkspace();
 }

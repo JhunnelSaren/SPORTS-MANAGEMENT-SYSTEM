@@ -9,6 +9,14 @@ env/
 .pytest_cache/
 .ruff_cache/
 
+# Node.js / Vite / TypeScript
+node_modules/
+dist/
+dist-ssr/
+build/
+coverage/
+*.tsbuildinfo
+
 # Environment & secrets
 .env
 .env.local

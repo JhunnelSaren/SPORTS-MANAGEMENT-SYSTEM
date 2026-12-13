@@ -98,7 +98,7 @@ export async function signUpWithEmail({ fullName, username, email, password, rol
   if (!supabase) {
     throw new Error('Supabase configuration is missing. Check Server & Database Settings.');
   }
-  const safeRole = ROLE_META[role] ? role : 'athlete';
+  const safeRole = role === 'athlete' ? 'athlete' : 'athlete';
   const cleanUsername = String(username || '')
     .trim()
     .toLowerCase()
@@ -148,7 +148,7 @@ export async function getActiveAuthContext() {
         return { isAuthenticated: false, accessToken: null, user: null };
       }
 
-      const rawRole = profile?.role || sbUser.user_metadata?.role || 'athlete';
+      const rawRole = profile?.role || 'athlete';
       const role = ROLE_META[rawRole] ? rawRole : 'athlete';
       const fullName = profile?.full_name || sbUser.user_metadata?.full_name || sbUser.email;
       const username =

@@ -172,6 +172,9 @@ export function createApiClient(authContext) {
     addRosterMember(teamId, payload) {
       return fastApiRequest(`/api/teams/${teamId}/roster`, { method: 'POST', body: payload, token });
     },
+    updateRosterMember(teamId, athleteId, payload) {
+      return fastApiRequest(`/api/teams/${teamId}/roster/${athleteId}`, { method: 'PATCH', body: payload, token });
+    },
     removeRosterMember(teamId, athleteId) {
       return fastApiRequest(`/api/teams/${teamId}/roster/${athleteId}`, { method: 'DELETE', token });
     },
@@ -247,6 +250,9 @@ export function createApiClient(authContext) {
     saveGameAttendance(gameId, entries) {
       return fastApiRequest(`/api/attendance/game/${gameId}`, { method: 'PUT', body: { entries }, token });
     },
+    deleteAttendance(attendanceId) {
+      return fastApiRequest(`/api/attendance/${attendanceId}`, { method: 'DELETE', token });
+    },
     getStatistics(gameId = '') {
       const qs = gameId ? `?game_id=${encodeURIComponent(gameId)}` : '';
       return fastApiRequest(`/api/statistics${qs}`, { token });
@@ -258,6 +264,9 @@ export function createApiClient(authContext) {
     saveGameStatistics(gameId, entries) {
       return fastApiRequest(`/api/statistics/game/${gameId}`, { method: 'PUT', body: { entries }, token });
     },
+    deleteStatistic(statId) {
+      return fastApiRequest(`/api/statistics/${statId}`, { method: 'DELETE', token });
+    },
 
     // Equipment, Schedule Announcements & Admin Audit Logs
     getEquipment() {
@@ -265,6 +274,9 @@ export function createApiClient(authContext) {
     },
     createEquipment(payload) {
       return fastApiRequest('/api/equipment', { method: 'POST', body: payload, token });
+    },
+    updateEquipment(id, payload) {
+      return fastApiRequest(`/api/equipment/${id}`, { method: 'PATCH', body: payload, token });
     },
     deleteEquipment(id) {
       return fastApiRequest(`/api/equipment/${id}`, { method: 'DELETE', token });
@@ -297,10 +309,6 @@ export function createApiClient(authContext) {
       });
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       return fastApiRequest(`/api/audit-logs${suffix}`, { token });
-    },
-    getSortedScheduleQueue(sportId = '') {
-      const qs = sportId ? `?sport_id=${encodeURIComponent(sportId)}` : '';
-      return fastApiRequest(`/api/schedule/sorted-queue${qs}`, { token });
     },
 
     // Supabase Storage & CSV Exports

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 if __package__ and "." in __package__:
     from ..dependencies import (
@@ -153,3 +153,27 @@ def upsert_game_attendance(
         "counts": summary_counts,
         "entries": _enrich_attendance(saved, db),
     }
+
+
+@router.delete("/api/attendance/{attendance_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_attendance_record(
+    attendance_id: UUID,
+    user: AuthUser = Depends(require_roles("admin")),
+    db: Any = Depends(get_db),
+) -> None:
+    rows, available = safe_select_rows(
+        db,
+        "attendance",
+        lambda q: q.select("*").eq("id", str(attendance_id)).limit(1),
+    )
+    if not available or not rows:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attendance record not found.")
+    db.table("attendance").delete().eq("id", str(attendance_id)).execute()
+    log_activity(
+        db,
+        user,
+        action="ATTENDANCE_DELETED",
+        entity_type="attendance",
+        entity_id=str(attendance_id),
+        summary=f"Deleted attendance entry {attendance_id}",
+    )

@@ -87,23 +87,10 @@
             <div id="reg-pass-err" class="error-msg">Password must be at least 8 characters.</div>
           </div>
 
-          <fieldset>
-            <legend>Account Role</legend>
-            <div class="role-radio-grid">
-              <label class="role-radio-option">
-                <input type="radio" name="role" value="athlete" checked>
-                <span><strong>Athlete / Viewer</strong> <span class="hint">· Schedules, brackets &amp; standings</span></span>
-              </label>
-              <label class="role-radio-option">
-                <input type="radio" name="role" value="scorekeeper">
-                <span><strong>Scorekeeper</strong> <span class="hint">· Live scores, attendance &amp; stats</span></span>
-              </label>
-              <label class="role-radio-option">
-                <input type="radio" name="role" value="admin">
-                <span><strong>Organizer (Admin)</strong> <span class="hint">· Full event, user &amp; portal control</span></span>
-              </label>
-            </div>
-          </fieldset>
+          <div class="status-banner" style="background:var(--frame-bg); margin-block-end:0.9rem;">
+            <strong>Account Role: Athlete / Viewer</strong>
+            <div class="hint">Public registration creates an Athlete / Viewer account (view schedules, brackets, standings, and team notices). Scorekeeper and Admin accounts are created by an Organizer in User Management.</div>
+          </div>
 
           <button type="submit" id="register-submit" class="btn btn-primary" style="inline-size:100%;">
             Create Account

@@ -18,7 +18,8 @@ import {
   refreshCurrentView,
   state,
 } from '../state.js';
-import { closeModal, esc, fmtDateTime, getViewContainer, openModal, sortableTh, statusBadgeHtml, toast } from '../ui.js';
+import { bindSearchInput, closeModal, esc, fmtDateTime, getViewContainer, openModal, sortableTh, statusBadgeHtml, toast } from '../ui.js';
+import { formatSportDropdownLabel } from '../config.js';
 import { openAnnouncementModal } from './notices-modal.js';
 
 const AUDIENCE_LABELS = {
@@ -56,7 +57,11 @@ export const operationsActions = {
       toast(err.message, 'error');
     }
   },
-  'open-add-equipment': () => openAddEquipmentModal(),
+  'open-add-equipment': () => openEquipmentModal(null),
+  'open-edit-equipment': (el) => {
+    const eq = state.equipment.find((x) => x.id === el.dataset.eqId);
+    if (eq) openEquipmentModal(eq);
+  },
   'delete-equipment': async (el) => {
     const eq = state.equipment.find((x) => x.id === el.dataset.eqId);
     if (!eq || !window.confirm(`Delete equipment "${eq.name}"?`)) return;
@@ -234,10 +239,16 @@ async function renderStandingsReportsSubView(container, subnavHtml) {
     state.filters.standingsSportId = evSports[0].id;
   }
   const spId = state.filters.standingsSportId;
+  const selSport = getSport(spId);
+  const availDivs = Array.isArray(selSport?.divisions) && selSport.divisions.length ? selSport.divisions : ['Open'];
+  if (state.filters.standingsDivision && !availDivs.includes(state.filters.standingsDivision)) {
+    state.filters.standingsDivision = '';
+  }
+  const selDiv = state.filters.standingsDivision || '';
   let stdData = { mode: 'standings', rows: [] };
   if (spId) {
     try {
-      stdData = await state.api.getStandings(spId, state.filters.standingsDivision || '', activeEv?.id || '');
+      stdData = await state.api.getStandings(spId, selDiv, activeEv?.id || '');
     } catch {}
   }
 
@@ -255,10 +266,14 @@ async function renderStandingsReportsSubView(container, subnavHtml) {
       <div class="card-header-row">
         <strong>Live Standings / Leaderboard</strong>
         <div class="toolbar">
-          <select id="std-sport-sel" style="max-inline-size:220px;" ${!evSports.length ? 'disabled' : ''}>
+          <select id="std-sport-sel" style="max-inline-size:330px;" ${!evSports.length ? 'disabled' : ''}>
             ${evSports.length
-              ? evSports.map((s) => `<option value="${esc(s.id)}" ${s.id === spId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')
+              ? evSports.map((s) => `<option value="${esc(s.id)}" ${s.id === spId ? 'selected' : ''}>${esc(formatSportDropdownLabel(s))}</option>`).join('')
               : '<option value="">No sports added yet</option>'}
+          </select>
+          <select id="std-div-sel" style="max-inline-size:170px;" ${!evSports.length ? 'disabled' : ''}>
+            <option value="">All Divisions</option>
+            ${availDivs.map((d) => `<option value="${esc(d)}" ${selDiv === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
           </select>
         </div>
       </div>
@@ -296,12 +311,17 @@ async function renderStandingsReportsSubView(container, subnavHtml) {
 
   document.getElementById('std-sport-sel')?.addEventListener('change', (e) => {
     state.filters.standingsSportId = e.target.value;
+    state.filters.standingsDivision = '';
+    renderOperationsModule();
+  });
+  document.getElementById('std-div-sel')?.addEventListener('change', (e) => {
+    state.filters.standingsDivision = e.target.value;
     renderOperationsModule();
   });
   document.querySelectorAll('[data-csv]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const type = btn.dataset.csv;
-      const params = type === 'standings' ? { sport_id: spId, tournament_id: activeEv?.id || '' }
+      const params = type === 'standings' ? { sport_id: spId, division: selDiv, tournament_id: activeEv?.id || '' }
         : type === 'schedule' || type === 'teams' ? { tournament_id: activeEv?.id || '' }
         : {};
       state.api.downloadCsv(type, params).catch((e) => toast(e.message, 'error'));
@@ -391,7 +411,7 @@ function renderNoticesSubView(container, subnavHtml) {
                   ${isUnread ? `<button type="button" class="btn btn-secondary btn-sm" data-action="mark-notice-read" data-ann-id="${esc(a.id)}">Mark Read</button>` : ''}
                   ${can('admin') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="toggle-pin-announcement" data-ann-id="${esc(a.id)}">${a.is_pinned ? 'Unpin' : 'Pin'}</button>` : ''}
                   ${can('admin') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-announcement" data-ann-id="${esc(a.id)}">Edit</button>` : ''}
-                  ${can('admin') ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-announcement" data-ann-id="${esc(a.id)}">Delete</button>` : ''}
+                  ${can('admin') ? `<button type="button" class="btn btn-danger-soft btn-sm" data-action="delete-announcement" data-ann-id="${esc(a.id)}">Delete</button>` : ''}
                 </div>
               </div>
             </article>
@@ -429,35 +449,53 @@ function renderVenuesSubView(container, subnavHtml) {
       ${can('admin') ? '<button type="button" class="btn btn-cerulean btn-sm" data-action="open-add-venue">+ Add Venue</button>' : ''}
     </div>
     ${subnavHtml}
-    ${state.venues.length ? `
-      <div class="card-grid">
-        ${state.venues.map((v) => `
-          <article class="card">
-            <div class="card-header-row">
-              <div><h2 style="margin:0; font-size:1.05rem;">${esc(v.name)}</h2><span class="hint">${esc(v.venue_type)} · ${esc(v.location)}</span></div>
-              ${statusBadgeHtml(v.status)}
-            </div>
-            <div class="small">Capacity: <strong class="tabular-nums">${esc(v.capacity)}</strong> spectators</div>
-            ${can('admin') ? `
-              <div class="toolbar" style="margin-block-start:auto;">
-                <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-venue-status" data-venue-id="${esc(v.id)}">
-                  ${v.status === 'available' ? 'Set Maintenance' : 'Set Available'}
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-venue" data-venue-id="${esc(v.id)}">Edit</button>
-                <button type="button" class="btn btn-danger btn-sm" data-action="delete-venue" data-venue-id="${esc(v.id)}">Del</button>
-              </div>
-            ` : ''}
-          </article>
-        `).join('')}
+    <section class="section-card" aria-label="Venues table">
+      <search class="filter-bar">
+        <input type="search" id="venue-search" placeholder="Search venue, type or location…" value="${esc(state.filters.venueSearch || '')}" aria-label="Search venues">
+        <span class="filter-count">${state.venues.length} venue${state.venues.length === 1 ? '' : 's'}</span>
+      </search>
+      <div class="table-wrapper" tabindex="0" role="region" aria-label="Venues data table">
+        <table id="venues-table" class="responsive-stack" data-sortable>
+          <thead>
+            <tr>
+              ${sortableTh('venues-table', 0, 'Venue', 'text')}
+              ${sortableTh('venues-table', 1, 'Type', 'text')}
+              ${sortableTh('venues-table', 2, 'Location', 'text')}
+              ${sortableTh('venues-table', 3, 'Capacity', 'number')}
+              ${sortableTh('venues-table', 4, 'Status', 'text')}
+              ${can('admin') ? '<th scope="col">Actions</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>
+            ${(() => {
+              const vq = (state.filters.venueSearch || '').toLowerCase();
+              const list = state.venues.filter((v) => !vq || `${v.name} ${v.venue_type || ''} ${v.location || ''}`.toLowerCase().includes(vq));
+              if (!list.length) {
+                return `<tr><td colspan="6" class="empty-cell"><strong>${state.venues.length ? 'No venues match your search.' : 'No venues added yet.'}</strong><div class="hint">Add courts, gyms, fields or digital halls to assign to brackets and matches.</div>${can('admin') && !state.venues.length ? '<div style="margin-block-start:0.65rem;"><button type="button" class="btn btn-cerulean btn-sm" data-action="open-add-venue">+ Add Your First Venue</button></div>' : ''}</td></tr>`;
+              }
+              return list.map((v) => `
+                <tr>
+                  <th scope="row"><div class="cell-title">${esc(v.name)}</div></th>
+                  <td data-label="Type" style="text-transform:capitalize;">${esc(v.venue_type)}</td>
+                  <td data-label="Location">${esc(v.location || '—')}</td>
+                  <td data-label="Capacity" class="tabular-nums">${esc(v.capacity)}</td>
+                  <td data-label="Status">${statusBadgeHtml(v.status)}</td>
+                  ${can('admin') ? `
+                  <td data-label="Actions">
+                    <div class="row-actions">
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-venue-status" data-venue-id="${esc(v.id)}">${v.status === 'available' ? 'Set Maintenance' : 'Set Available'}</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-venue" data-venue-id="${esc(v.id)}">Edit</button>
+                      <button type="button" class="btn btn-danger-soft btn-sm" data-action="delete-venue" data-venue-id="${esc(v.id)}">Delete</button>
+                    </div>
+                  </td>` : ''}
+                </tr>`).join('');
+            })()}
+          </tbody>
+        </table>
       </div>
-    ` : `
-      <div class="card" style="text-align:center; padding:2.25rem 1.5rem;">
-        <h2 style="margin-block-end:0.35rem;">No Venues Added Yet</h2>
-        <p class="muted">Add courts, gyms, fields, or digital halls to assign to your brackets and matches.</p>
-        ${can('admin') ? '<div style="margin-block-start:0.65rem;"><button type="button" class="btn btn-cerulean" data-action="open-add-venue">+ Add Your First Venue</button></div>' : ''}
-      </div>
-    `}
+    </section>
   `;
+  bindSearchInput('venue-search', (val) => { state.filters.venueSearch = val; }, renderOperationsModule);
 }
 
 function renderEquipmentSubView(container, subnavHtml) {
@@ -468,58 +506,92 @@ function renderEquipmentSubView(container, subnavHtml) {
       ${can('admin') ? '<button type="button" class="btn btn-cerulean btn-sm" data-action="open-add-equipment">+ Add Gear</button>' : ''}
     </div>
     ${subnavHtml}
-    ${state.equipment.length ? `
-      <div class="card-grid">
-        ${state.equipment.map((eq) => {
-          const sp = getSport(eq.sport_id);
-          return `
-            <article class="card">
-              <div class="card-header-row">
-                <div><h2 style="margin:0; font-size:1rem;">${esc(eq.name)}</h2><span class="hint">${esc(eq.category)} ${sp ? `· ${esc(sp.name)}` : ''}</span></div>
-                ${statusBadgeHtml(eq.status)}
-              </div>
-              <div class="small">Available: <strong class="tabular-nums">${eq.available_quantity}</strong> / ${eq.total_quantity}</div>
-              ${can('admin', 'scorekeeper') ? `
-                <div class="toolbar" style="margin-block-start:auto;">
-                  <button type="button" class="btn btn-primary btn-sm" data-action="open-eq-checkout" data-eq-id="${esc(eq.id)}" ${eq.available_quantity <= 0 ? 'disabled' : ''}>Check Out</button>
-                  <button type="button" class="btn btn-secondary btn-sm" data-action="open-eq-checkin" data-eq-id="${esc(eq.id)}" ${eq.available_quantity >= eq.total_quantity ? 'disabled' : ''}>Check In</button>
-                  ${can('admin') ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-equipment" data-eq-id="${esc(eq.id)}">Del</button>` : ''}
-                </div>
-              ` : ''}
-            </article>
-          `;
-        }).join('')}
+    <section class="section-card" aria-label="Equipment table">
+      <search class="filter-bar">
+        <input type="search" id="eq-search" placeholder="Search equipment, category or sport…" value="${esc(state.filters.eqSearch || '')}" aria-label="Search equipment">
+        <span class="filter-count">${state.equipment.length} item${state.equipment.length === 1 ? '' : 's'}</span>
+      </search>
+      <div class="table-wrapper" tabindex="0" role="region" aria-label="Equipment data table">
+        <table id="equipment-table" class="responsive-stack" data-sortable>
+          <thead>
+            <tr>
+              ${sortableTh('equipment-table', 0, 'Category', 'text')}
+              ${sortableTh('equipment-table', 1, 'Equipment', 'text')}
+              ${sortableTh('equipment-table', 2, 'Linked Sport', 'text')}
+              ${sortableTh('equipment-table', 3, 'Total', 'number')}
+              ${sortableTh('equipment-table', 4, 'On Loan', 'number')}
+              ${sortableTh('equipment-table', 5, 'Available', 'number')}
+              ${sortableTh('equipment-table', 6, 'Condition', 'text')}
+              ${sortableTh('equipment-table', 7, 'Status', 'text')}
+              ${can('admin', 'scorekeeper') ? '<th scope="col">Actions</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>
+            ${(() => {
+              const eqQ = (state.filters.eqSearch || '').toLowerCase();
+              const list = state.equipment.filter((eq) => !eqQ || `${eq.name} ${eq.category || ''} ${getSport(eq.sport_id)?.name || ''}`.toLowerCase().includes(eqQ));
+              if (!list.length) {
+                return `<tr><td colspan="9" class="empty-cell"><strong>${state.equipment.length ? 'No equipment matches your search.' : 'No equipment added yet.'}</strong><div class="hint">Track balls, nets, stopwatches, chess clocks, jerseys and official gear here.</div>${can('admin') && !state.equipment.length ? '<div style="margin-block-start:0.65rem;"><button type="button" class="btn btn-cerulean btn-sm" data-action="open-add-equipment">+ Add First Equipment</button></div>' : ''}</td></tr>`;
+              }
+              return list.map((eq) => {
+                const sp = getSport(eq.sport_id);
+                const loaned = Math.max(0, Number(eq.total_quantity || 0) - Number(eq.available_quantity || 0));
+                return `
+                  <tr>
+                    <td data-label="Category"><span class="mono-code">${esc(eq.category || 'general')}</span></td>
+                    <th scope="row"><div class="cell-title">${esc(eq.name)}</div>${eq.notes ? `<div class="hint">${esc(eq.notes)}</div>` : ''}</th>
+                    <td data-label="Sport">${sp ? esc(sp.name) : '<span class="hint">General</span>'}</td>
+                    <td data-label="Total" class="tabular-nums">${eq.total_quantity}</td>
+                    <td data-label="On Loan" class="tabular-nums">${loaned}</td>
+                    <td data-label="Available" class="tabular-nums"><strong>${eq.available_quantity}</strong></td>
+                    <td data-label="Condition" style="text-transform:capitalize;">${esc(eq.condition || 'good')}</td>
+                    <td data-label="Status">${statusBadgeHtml(eq.status)}</td>
+                    ${can('admin', 'scorekeeper') ? `
+                    <td data-label="Actions">
+                      <div class="row-actions">
+                        <button type="button" class="btn btn-primary btn-sm" data-action="open-eq-checkout" data-eq-id="${esc(eq.id)}" ${eq.available_quantity <= 0 || eq.status === 'maintenance' ? 'disabled' : ''}>Check Out</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-action="open-eq-checkin" data-eq-id="${esc(eq.id)}" ${eq.available_quantity >= eq.total_quantity ? 'disabled' : ''}>Check In</button>
+                        ${can('admin') ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-edit-equipment" data-eq-id="${esc(eq.id)}">Edit</button>` : ''}
+                        ${can('admin') ? `<button type="button" class="btn btn-danger-soft btn-sm" data-action="delete-equipment" data-eq-id="${esc(eq.id)}">Delete</button>` : ''}
+                      </div>
+                    </td>` : ''}
+                  </tr>`;
+              }).join('');
+            })()}
+          </tbody>
+        </table>
       </div>
-    ` : `
-      <div class="card" style="text-align:center; padding:2.25rem 1.5rem;">
-        <h2 style="margin-block-end:0.35rem;">No Equipment Added Yet</h2>
-        <p class="muted">Track balls, nets, stopwatches, chess clocks, jerseys, and official gear here.</p>
-        ${can('admin') ? '<div style="margin-block-start:0.65rem;"><button type="button" class="btn btn-cerulean" data-action="open-add-equipment">+ Add First Equipment</button></div>' : ''}
-      </div>
-    `}
+    </section>
 
     ${state.equipmentLogs.length ? `
       <div class="card">
         <div class="card-header-row"><strong>Recent Check-Out / Check-In Activity</strong><span class="badge badge-neutral">${state.equipmentLogs.length}</span></div>
         <div class="table-wrapper" style="max-block-size:280px;">
           <table>
-            <thead><tr><th>Item</th><th>Action</th><th>Qty</th><th>Borrower</th><th>When</th></tr></thead>
+            <thead><tr><th>Item</th><th>Action</th><th>Qty</th><th>Borrower / Team</th><th>When</th></tr></thead>
             <tbody>
-              ${state.equipmentLogs.slice(0, 20).map((lg) => `
-                <tr>
-                  <th>${esc(eqById[lg.equipment_id] || 'Equipment')}</th>
-                  <td><span class="badge ${lg.action === 'check_out' ? 'badge-warning' : 'badge-mint'}">${esc(lg.action === 'check_out' ? 'Check Out' : 'Check In')}</span></td>
-                  <td class="tabular-nums">${esc(lg.quantity)}</td>
-                  <td>${esc(lg.borrower_name || '-')}</td>
-                  <td class="hint tabular-nums">${fmtDateTime(lg.created_at)}</td>
-                </tr>
-              `).join('')}
+              ${state.equipmentLogs.slice(0, 20).map((lg) => {
+                const loanTeam = lg.team_id ? state.teams.find((t) => t.id === lg.team_id) : null;
+                return `
+                  <tr>
+                    <th>${esc(eqById[lg.equipment_id] || 'Equipment')}</th>
+                    <td><span class="badge ${lg.action === 'check_out' ? 'badge-warning' : 'badge-mint'}">${esc(lg.action === 'check_out' ? 'Check Out' : 'Check In')}</span></td>
+                    <td class="tabular-nums">${esc(lg.quantity)}</td>
+                    <td>
+                      <div>${esc(lg.borrower_name || '-')}</div>
+                      ${loanTeam || lg.notes ? `<div class="hint">${loanTeam ? `${esc(loanTeam.name)}` : ''}${loanTeam && lg.notes ? ' · ' : ''}${lg.notes ? esc(lg.notes) : ''}</div>` : ''}
+                    </td>
+                    <td class="hint tabular-nums">${fmtDateTime(lg.created_at)}</td>
+                  </tr>
+                `;
+              }).join('')}
             </tbody>
           </table>
         </div>
       </div>
     ` : ''}
   `;
+  bindSearchInput('eq-search', (val) => { state.filters.eqSearch = val; }, renderOperationsModule);
 }
 
 function renderUsersSubView(container, subnavHtml) {
@@ -605,10 +677,7 @@ function renderUsersSubView(container, subnavHtml) {
     </div>
   `;
 
-  document.getElementById('users-search')?.addEventListener('input', (e) => {
-    state.filters.usersSearch = e.target.value;
-    renderOperationsModule();
-  });
+  bindSearchInput('users-search', (val) => { state.filters.usersSearch = val; }, renderOperationsModule);
   document.getElementById('users-role-filter')?.addEventListener('change', (e) => {
     state.filters.usersRole = e.target.value;
     renderOperationsModule();
@@ -700,10 +769,7 @@ function renderAuditLogsSubView(container, subnavHtml) {
     </div>
   `;
 
-  document.getElementById('audit-search')?.addEventListener('input', (e) => {
-    state.filters.auditSearch = e.target.value;
-    renderOperationsModule();
-  });
+  bindSearchInput('audit-search', (val) => { state.filters.auditSearch = val; }, renderOperationsModule);
   document.getElementById('audit-entity-filter')?.addEventListener('change', (e) => {
     state.filters.auditEntity = e.target.value;
     renderOperationsModule();
@@ -729,7 +795,7 @@ function renderLoginPageEditorSubView(container, subnavHtml) {
     form_title: 'Welcome Back',
     form_subtitle: 'Sign in with your username and password to continue.',
     register_title: 'Create Your Account',
-    register_description: 'Register with a username and email to join as an Athlete, Scorekeeper, or Organizer.',
+    register_description: 'Register with a username and email to join as an Athlete / Viewer.',
   };
 
   container.innerHTML = `
@@ -970,6 +1036,14 @@ function openVenueModal(existing = null) {
         <div class="field"><label for="vn-loc">Location *</label><input id="vn-loc" required value="${esc(existing?.location || '')}" placeholder="e.g. Campus Gym"></div>
       </div>
       <div class="field"><label for="vn-cap">Capacity</label><input type="number" id="vn-cap" min="0" value="${existing?.capacity ?? 500}"></div>
+      <div class="field">
+        <label for="vn-status">Status</label>
+        <select id="vn-status">
+          <option value="available" ${(existing?.status || 'available') === 'available' ? 'selected' : ''}>Available</option>
+          <option value="maintenance" ${existing?.status === 'maintenance' ? 'selected' : ''}>Maintenance</option>
+          <option value="reserved" ${existing?.status === 'reserved' ? 'selected' : ''}>Reserved</option>
+        </select>
+      </div>
       <div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div>
     </form>
   `);
@@ -980,6 +1054,7 @@ function openVenueModal(existing = null) {
       venue_type: document.getElementById('vn-type').value.trim(),
       location: document.getElementById('vn-loc').value.trim(),
       capacity: Number(document.getElementById('vn-cap').value || 0),
+      status: document.getElementById('vn-status').value,
     };
     try {
       if (isEdit) {
@@ -996,35 +1071,82 @@ function openVenueModal(existing = null) {
   });
 }
 
-function openAddEquipmentModal() {
-  openModal('Add Equipment Item', `
+function openEquipmentModal(existing = null) {
+  const isEdit = Boolean(existing);
+  openModal(isEdit ? `Edit Equipment · ${existing.name}` : 'Add Equipment Item', `
     <form id="eq-form">
-      <div class="field"><label for="eq-name">Name *</label><input id="eq-name" required placeholder="e.g. Official Basketballs"></div>
+      <div class="field"><label for="eq-name">Name *</label><input id="eq-name" required value="${esc(existing?.name || '')}" placeholder="e.g. Official Basketballs"></div>
       <div class="form-grid-2">
-        <div class="field"><label for="eq-cat">Category *</label><input id="eq-cat" value="Balls" required></div>
-        <div class="field"><label for="eq-qty">Total Quantity *</label><input type="number" id="eq-qty" min="1" value="10" required></div>
+        <div class="field"><label for="eq-cat">Category *</label><input id="eq-cat" value="${esc(existing?.category || 'Balls')}" required></div>
+        <div class="field"><label for="eq-qty">Total Quantity *</label><input type="number" id="eq-qty" min="0" value="${existing?.total_quantity ?? 10}" required></div>
+        <div class="field">
+          <label for="eq-cond">Condition</label>
+          <select id="eq-cond">
+            <option value="new" ${existing?.condition === 'new' ? 'selected' : ''}>New</option>
+            <option value="good" ${(existing?.condition || 'good') === 'good' ? 'selected' : ''}>Good</option>
+            <option value="fair" ${existing?.condition === 'fair' ? 'selected' : ''}>Fair</option>
+            <option value="damaged" ${existing?.condition === 'damaged' ? 'selected' : ''}>Damaged</option>
+            <option value="retired" ${existing?.condition === 'retired' ? 'selected' : ''}>Retired</option>
+          </select>
+        </div>
+        ${isEdit ? `
+          <div class="field">
+            <label for="eq-avail">Available Now <span class="hint">(reconcile stock)</span></label>
+            <input type="number" id="eq-avail" min="0" value="${existing?.available_quantity ?? 0}">
+          </div>
+          <div class="field">
+            <label for="eq-status">Status</label>
+            <select id="eq-status">
+              <option value="available" ${existing?.status === 'available' ? 'selected' : ''}>Available</option>
+              <option value="checked_out" ${existing?.status === 'checked_out' ? 'selected' : ''}>Checked Out</option>
+              <option value="maintenance" ${existing?.status === 'maintenance' ? 'selected' : ''}>Maintenance</option>
+            </select>
+          </div>
+        ` : ''}
       </div>
       <div class="field">
         <label for="eq-sport">Sport (Optional)</label>
         <select id="eq-sport">
           <option value="">General</option>
-          ${state.sports.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}
+          ${state.sports.map((s) => `<option value="${esc(s.id)}" ${existing?.sport_id === s.id ? 'selected' : ''}>${esc(formatSportDropdownLabel(s))}</option>`).join('')}
         </select>
       </div>
-      <div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button><button type="submit" class="btn btn-primary">Add</button></div>
+      <div class="field"><label for="eq-notes">Notes (Optional)</label><input id="eq-notes" value="${esc(existing?.notes || '')}" placeholder="Storage room, serial tag, etc."></div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button><button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Add'}</button></div>
     </form>
   `);
   document.getElementById('eq-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const payload = {
+      name: document.getElementById('eq-name').value.trim(),
+      category: document.getElementById('eq-cat').value.trim(),
+      total_quantity: Number(document.getElementById('eq-qty').value),
+      condition: document.getElementById('eq-cond').value,
+      sport_id: document.getElementById('eq-sport').value || null,
+      notes: document.getElementById('eq-notes').value.trim() || null,
+    };
+    if (isEdit) {
+      payload.status = document.getElementById('eq-status').value;
+      const availVal = Number(document.getElementById('eq-avail').value);
+      if (availVal > payload.total_quantity) {
+        toast('Available quantity cannot exceed total quantity.', 'warning');
+        return;
+      }
+      if (availVal !== Number(existing.available_quantity)) payload.available_quantity = availVal;
+    }
     try {
-      await state.api.createEquipment({
-        name: document.getElementById('eq-name').value.trim(),
-        category: document.getElementById('eq-cat').value.trim(),
-        total_quantity: Number(document.getElementById('eq-qty').value),
-        sport_id: document.getElementById('eq-sport').value || null,
-      });
-      toast('Equipment added.', 'success');
+      if (isEdit) {
+        const updatedEq = await state.api.updateEquipment(existing.id, payload);
+        const idx = state.equipment.findIndex((x) => x.id === existing.id);
+        if (idx >= 0 && updatedEq) state.equipment[idx] = updatedEq;
+        toast('Equipment updated.', 'success');
+      } else {
+        const createdEq = await state.api.createEquipment(payload);
+        if (createdEq) state.equipment.unshift(createdEq);
+        toast('Equipment added.', 'success');
+      }
       closeModal();
+      await refreshCurrentView();
       await loadAllData();
       await refreshCurrentView();
     } catch (err) { toast(err.message, 'error'); }
@@ -1034,10 +1156,19 @@ function openAddEquipmentModal() {
 function openEqLoanModal(eqId, action) {
   const eq = state.equipment.find((x) => x.id === eqId);
   if (!eq) return;
+  const maxQty = action === 'checkout' ? eq.available_quantity : eq.total_quantity - eq.available_quantity;
+  const teamOpts = state.teams.map((t) => `<option value="${esc(t.id)}" ${eq.checked_out_to_team_id === t.id ? 'selected' : ''}>${esc(t.name)} (${esc(t.division)})</option>`).join('');
   openModal(`${action === 'checkout' ? 'Check Out' : 'Check In'} · ${eq.name}`, `
     <form id="loan-form">
-      <div class="field"><label for="ln-qty">Quantity *</label><input type="number" id="ln-qty" min="1" max="${action === 'checkout' ? eq.available_quantity : eq.total_quantity - eq.available_quantity}" value="1" required></div>
+      <div class="field"><label for="ln-qty">Quantity *</label><input type="number" id="ln-qty" min="1" max="${maxQty}" value="1" required></div>
       <div class="field"><label for="ln-who">Borrower Name *</label><input id="ln-who" value="${esc(state.auth?.user?.full_name || '')}" required></div>
+      <div class="field">
+        <label for="ln-team">Team (Optional)</label>
+        <select id="ln-team">
+          <option value="">General / Unassigned</option>
+          ${teamOpts}
+        </select>
+      </div>
       <div class="field"><label for="ln-notes">Notes (Optional)</label><input id="ln-notes" placeholder="e.g. Court A Game 1"></div>
       <div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button><button type="submit" class="btn btn-primary">Confirm</button></div>
     </form>
@@ -1047,13 +1178,18 @@ function openEqLoanModal(eqId, action) {
     const payload = {
       quantity: Number(document.getElementById('ln-qty').value),
       borrower_name: document.getElementById('ln-who').value.trim(),
+      team_id: document.getElementById('ln-team').value || null,
       notes: document.getElementById('ln-notes').value.trim() || null,
     };
     try {
-      if (action === 'checkout') await state.api.checkoutEquipment(eqId, payload);
-      else await state.api.checkinEquipment(eqId, payload);
+      const updatedEq = action === 'checkout'
+        ? await state.api.checkoutEquipment(eqId, payload)
+        : await state.api.checkinEquipment(eqId, payload);
+      const idx = state.equipment.findIndex((x) => x.id === eqId);
+      if (idx >= 0 && updatedEq) state.equipment[idx] = updatedEq;
       toast('Inventory updated.', 'success');
       closeModal();
+      await refreshCurrentView();
       await loadAllData();
       await refreshCurrentView();
     } catch (err) { toast(err.message, 'error'); }

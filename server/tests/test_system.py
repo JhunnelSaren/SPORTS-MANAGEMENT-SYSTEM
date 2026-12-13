@@ -946,3 +946,352 @@ def test_usernames_user_management_login_settings_event_teams_and_brackets():
         assert client.get("/api/audit-logs").status_code == 403
     finally:
         app.dependency_overrides.clear()
+
+
+def test_audit_hardening_validations_and_edge_cases():
+    sp_id = str(uuid4())
+    sp2_id = str(uuid4())
+    ev_id = str(uuid4())
+    venue_ok = str(uuid4())
+    venue_maint = str(uuid4())
+    ath1, ath2, ath3, ath4 = str(uuid4()), str(uuid4()), str(uuid4()), str(uuid4())
+
+    mock_db = MockSupabaseDB(
+        {
+            "sports": [
+                {
+                    "id": sp_id,
+                    "name": "Basketball",
+                    "slug": "basketball",
+                    "category": "team_ball_net",
+                    "participant_type": "team",
+                    "scoring_type": "points",
+                    "min_players": 1,
+                    "max_players": 12,
+                    "divisions": ["Open"],
+                    "rules_config": {"period_name": "Quarter", "periods_count": 4, "points_win": 2, "points_draw": 0, "points_loss": 0},
+                    "is_active": True,
+                },
+                {
+                    "id": sp2_id,
+                    "name": "Volleyball",
+                    "slug": "volleyball",
+                    "category": "team_ball_net",
+                    "participant_type": "team",
+                    "scoring_type": "sets",
+                    "min_players": 1,
+                    "max_players": 12,
+                    "divisions": ["Open"],
+                    "rules_config": {"max_sets": 3, "sets_to_win": 2, "points_per_set": 25},
+                    "is_active": True,
+                },
+            ],
+            "tournaments": [
+                {"id": ev_id, "name": "Audit Cup", "season": "2026", "start_date": "2026-12-10", "end_date": "2026-12-20", "status": "active", "included_sport_ids": [sp_id, sp2_id], "event_teams": []}
+            ],
+            "venues": [
+                {"id": venue_ok, "name": "Court One", "venue_type": "Court", "location": "Gym", "capacity": 500, "status": "available"},
+                {"id": venue_maint, "name": "Repairs Hall", "venue_type": "Court", "location": "Annex", "capacity": 200, "status": "maintenance"},
+            ],
+            "athletes": [
+                {"id": ath1, "player_number": "PLR-01", "full_name": "Player One", "jersey_number": 7, "is_eligible": True, "medical_clearance": False, "status": "ACTIVE"},
+                {"id": ath2, "player_number": "PLR-02", "full_name": "Player Two", "jersey_number": 7, "is_eligible": True, "medical_clearance": False, "status": "ACTIVE"},
+                {"id": ath3, "player_number": "PLR-03", "full_name": "Player Three", "jersey_number": 11, "is_eligible": True, "medical_clearance": False, "status": "ACTIVE"},
+                {"id": ath4, "player_number": "PLR-04", "full_name": "Player Four", "jersey_number": 12, "is_eligible": True, "medical_clearance": False, "status": "INACTIVE"},
+            ],
+            "teams": [],
+            "team_rosters": [],
+            "matches": [],
+            "match_participants": [],
+            "equipment": [],
+            "equipment_logs": [],
+            "tournament_registrations": [],
+            "activity_logs": [],
+        }
+    )
+
+    admin_actor = AuthUser(id="admin-1", email="admin@sportsportal.com", role="admin", full_name="Organizer")
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: admin_actor
+    app.dependency_overrides[get_optional_user] = lambda: admin_actor
+
+    try:
+        client = TestClient(app)
+
+        # 1. eligible_only works without medical_clearance, while filtering INACTIVE athletes out
+        elig_ids = {a["id"] for a in client.get("/api/athletes?eligible_only=true").json()}
+        assert elig_ids == {ath1, ath2, ath3}
+
+        # 2. Duplicate jersey blocked in initial team creation (409)
+        r_dup_init = client.post(
+            "/api/teams",
+            json={"tournament_id": ev_id, "sport_id": sp_id, "name": "Alpha", "division": "Open", "athlete_ids": [ath1, ath2]},
+        )
+        assert r_dup_init.status_code == 409
+
+        t1 = client.post(
+            "/api/teams",
+            json={"tournament_id": ev_id, "sport_id": sp_id, "name": "Alpha", "division": "Open", "athlete_ids": [ath1]},
+        ).json()
+        t2 = client.post(
+            "/api/teams",
+            json={"tournament_id": ev_id, "sport_id": sp_id, "name": "Beta", "division": "Open", "athlete_ids": [ath3]},
+        ).json()
+        t_other_sport = client.post(
+            "/api/teams",
+            json={"tournament_id": ev_id, "sport_id": sp2_id, "name": "VolleyAlpha", "division": "Open"},
+        ).json()
+
+        # 3. Duplicate jersey blocked when adding to roster (409), override jersey works (201) + edit roster entry works (200)
+        assert client.post(f"/api/teams/{t1['id']}/roster", json={"athlete_id": ath2, "jersey_number": 7}).status_code == 409
+        assert client.post(f"/api/teams/{t1['id']}/roster", json={"athlete_id": ath2, "jersey_number": 9}).status_code == 201
+        assert client.patch(f"/api/teams/{t1['id']}/roster/{ath2}", json={"jersey_number": 7}).status_code == 409
+        assert client.patch(f"/api/teams/{t1['id']}/roster/{ath2}", json={"jersey_number": 23, "role_in_team": "Captain"}).status_code == 200
+
+        # 4. Duplicate rename guards across teams, venues, and sports (409)
+        assert client.patch(f"/api/teams/{t2['id']}", json={"name": "alpha"}).status_code == 409
+        assert client.post("/api/venues", json={"name": "court one", "venue_type": "Court", "location": "Gym"}).status_code == 409
+        assert client.patch(f"/api/venues/{venue_maint}", json={"name": "Court One"}).status_code == 409
+        assert client.patch(f"/api/sports/{sp2_id}", json={"name": "Basketball"}).status_code == 409
+
+        # 5. Schedule update & bracket generation guards (maintenance venue & wrong sport team)
+        start = datetime.now(timezone.utc) + timedelta(days=1)
+        assert client.post(
+            "/api/matches/generate/single-elimination",
+            json={
+                "tournament_id": ev_id,
+                "sport_id": sp_id,
+                "division": "Open",
+                "team_ids": [t1["id"], t2["id"]],
+                "venue_ids": [venue_maint],
+                "start_time": start.isoformat(),
+            },
+        ).status_code == 400
+        assert client.post(
+            "/api/matches/generate/round-robin",
+            json={
+                "tournament_id": ev_id,
+                "sport_id": sp_id,
+                "division": "Open",
+                "team_ids": [t1["id"], t_other_sport["id"]],
+                "venue_ids": [venue_ok],
+                "start_time": start.isoformat(),
+            },
+        ).status_code == 400
+
+        m_res = client.post(
+            "/api/matches",
+            json={
+                "tournament_id": ev_id,
+                "sport_id": sp_id,
+                "division": "Open",
+                "venue_id": venue_ok,
+                "team_a_id": t1["id"],
+                "team_b_id": t2["id"],
+                "scheduled_start": start.isoformat(),
+                "scheduled_end": (start + timedelta(hours=1)).isoformat(),
+            },
+        )
+        assert m_res.status_code == 201
+        m_id = m_res.json()["id"]
+        assert client.patch(f"/api/matches/{m_id}", json={"venue_id": venue_maint}).status_code == 400
+        assert client.patch(f"/api/matches/{m_id}", json={"team_b_id": t_other_sport["id"]}).status_code == 400
+
+        # 6. Bracket advancement guard when downstream match is already completed
+        sf1 = str(uuid4())
+        fin = str(uuid4())
+        t3 = client.post("/api/teams", json={"tournament_id": ev_id, "sport_id": sp_id, "name": "Gamma", "division": "Open"}, ).json()
+        mock_db.store["matches"].extend([
+            {
+                "id": fin,
+                "tournament_id": ev_id,
+                "sport_id": sp_id,
+                "division": "Open",
+                "match_format": "single_elimination",
+                "round_number": 2,
+                "match_number": 1,
+                "team_a_id": t1["id"],
+                "team_b_id": t3["id"],
+                "winner_team_id": t1["id"],
+                "status": "completed",
+                "scheduled_start": (start + timedelta(hours=4)).isoformat(),
+                "scheduled_end": (start + timedelta(hours=5)).isoformat(),
+                "score_details": {},
+            },
+            {
+                "id": sf1,
+                "tournament_id": ev_id,
+                "sport_id": sp_id,
+                "division": "Open",
+                "match_format": "single_elimination",
+                "round_number": 1,
+                "match_number": 1,
+                "next_match_id": fin,
+                "next_match_slot": "team_a",
+                "team_a_id": t1["id"],
+                "team_b_id": t2["id"],
+                "winner_team_id": t1["id"],
+                "status": "completed",
+                "scheduled_start": (start + timedelta(hours=2)).isoformat(),
+                "scheduled_end": (start + timedelta(hours=3)).isoformat(),
+                "score_details": {},
+            },
+        ])
+        r_flip = client.post(
+            f"/api/matches/{sf1}/score",
+            json={
+                "finalize": True,
+                "correction_reason": "Audit reversal test",
+                "payload": {"team_a_periods": [10, 10, 10, 10], "team_b_periods": [20, 20, 20, 20]},
+            },
+        )
+        assert r_flip.status_code == 409
+
+        # 7. Equipment PATCH quantity vs loaned stock protection & check-in team clear
+        eq = client.post("/api/equipment", json={"name": "Game Balls", "category": "Balls", "total_quantity": 5}).json()
+        client.post(f"/api/equipment/{eq['id']}/checkout", json={"quantity": 3, "borrower_name": "Coach A", "team_id": t1["id"]})
+        assert client.patch(f"/api/equipment/{eq['id']}", json={"total_quantity": 2}).status_code == 400
+        patched_eq = client.patch(f"/api/equipment/{eq['id']}", json={"total_quantity": 6, "condition": "new"}).json()
+        assert patched_eq["available_quantity"] == 3
+        returned_eq = client.post(f"/api/equipment/{eq['id']}/checkin", json={"quantity": 3, "borrower_name": "Coach A"}).json()
+        assert returned_eq["available_quantity"] == 6
+        assert returned_eq["checked_out_to_team_id"] is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_admin_full_crud_sports_bracketing_attendance_stats_equipment():
+    mock_db = _seed_mock_db()
+    bball_id = "b0000000-0000-4000-8000-000000000001"
+    ath1 = "e0000000-0000-4000-8000-000000000001"
+    eq1 = "a1000000-0000-4000-8000-000000000001"
+    actor = {"user": AuthUser(id="admin-1", email="admin@test.local", role="admin", full_name="Admin")}
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: actor["user"]
+
+    try:
+        client = TestClient(app)
+
+        # 1. Sport persists per-sport bracketing format inside rules_config
+        r_sp = client.post(
+            "/api/sports",
+            json={
+                "name": "Sepak Takraw",
+                "sport_code": "SPT",
+                "category": "team_ball_net",
+                "participant_type": "team",
+                "scoring_type": "sets",
+                "min_players": 3,
+                "max_players": 5,
+                "divisions": ["Open"],
+                "rules_config": {"best_of_sets": 3, "points_per_set": 21, "bracket_type": "round_robin"},
+            },
+        )
+        assert r_sp.status_code in (200, 201), r_sp.text
+        sport = r_sp.json()
+        assert sport["rules_config"]["bracket_type"] == "round_robin"
+
+        # 2. Admin can edit the sport's bracketing format
+        r_up = client.patch(
+            f"/api/sports/{sport['id']}",
+            json={"rules_config": {"best_of_sets": 3, "points_per_set": 21, "bracket_type": "single_elimination"}},
+        )
+        assert r_up.status_code == 200, r_up.text
+        assert r_up.json()["rules_config"]["bracket_type"] == "single_elimination"
+
+        # 3. Duplicate event names are rejected with 409
+        body = {"name": "Dup Event", "season": "2026", "start_date": "2026-12-10", "end_date": "2026-12-12", "included_sport_ids": [bball_id]}
+        assert client.post("/api/tournaments", json=body).status_code == 201
+        assert client.post("/api/tournaments", json=body).status_code == 409
+
+        # 4. Events expose each included sport's bracket_type via rules_config
+        listed = client.get("/api/tournaments").json()
+        dup_ev = next(t for t in listed if t["name"] == "Dup Event")
+        assert "rules_config" in dup_ev["included_sports"][0]
+
+        # 5. Equipment: direct available_quantity reconciliation (within bounds)
+        r_eq = client.patch(f"/api/equipment/{eq1}", json={"available_quantity": 5})
+        assert r_eq.status_code == 200, r_eq.text
+        assert r_eq.json()["available_quantity"] == 5
+        assert client.patch(f"/api/equipment/{eq1}", json={"available_quantity": 99}).status_code == 400
+
+        # 6. Attendance & statistics entries are deletable by admin only
+        att_id = str(uuid4())
+        stat_id = str(uuid4())
+        mock_db.store["attendance"].append({"id": att_id, "game_id": str(uuid4()), "player_id": ath1, "status": "PRESENT"})
+        mock_db.store["player_statistics"].append({"id": stat_id, "game_id": str(uuid4()), "player_id": ath1, "points": 4})
+        actor["user"] = AuthUser(id="sk-1", email="sk@test.local", role="scorekeeper", full_name="Scorekeeper")
+        assert client.delete(f"/api/attendance/{att_id}").status_code == 403
+        assert client.delete(f"/api/statistics/{stat_id}").status_code == 403
+        actor["user"] = AuthUser(id="admin-1", email="admin@test.local", role="admin", full_name="Admin")
+        assert client.delete(f"/api/attendance/{att_id}").status_code == 204
+        assert client.delete(f"/api/statistics/{stat_id}").status_code == 204
+        assert not mock_db.store["attendance"]
+        assert not mock_db.store["player_statistics"]
+
+        # 7. Updating event teams renames/updates metadata and prunes removed unreferenced teams
+        ev_teams = [
+            {"name": "Alpha", "short_code": "ALP", "color_hex": "#111111"},
+            {"name": "Beta", "short_code": "BET", "color_hex": "#222222"},
+        ]
+        r_ev2 = client.post(
+            "/api/tournaments",
+            json={
+                "name": "Sync Test Event",
+                "season": "2026",
+                "start_date": "2026-12-10",
+                "end_date": "2026-12-15",
+                "included_sport_ids": [bball_id],
+                "event_teams": ev_teams,
+            },
+        )
+        assert r_ev2.status_code == 201
+        ev2_id = r_ev2.json()["id"]
+        assert len([t for t in mock_db.store["teams"] if t["tournament_id"] == ev2_id]) == 2
+        # Remove Beta, update Alpha's code/color, and add Gamma
+        r_patch2 = client.patch(
+            f"/api/tournaments/{ev2_id}",
+            json={
+                "event_teams": [
+                    {"name": "Alpha", "short_code": "A1", "color_hex": "#999999"},
+                    {"name": "Gamma", "short_code": "GAM", "color_hex": "#333333"},
+                ]
+            },
+        )
+        assert r_patch2.status_code == 200
+        remaining_names = sorted(t["name"] for t in mock_db.store["teams"] if t["tournament_id"] == ev2_id)
+        assert remaining_names == ["Alpha", "Gamma"]
+        alpha_row = next(t for t in mock_db.store["teams"] if t["tournament_id"] == ev2_id and t["name"] == "Alpha")
+        assert alpha_row["short_code"] == "A1"
+        assert alpha_row["color_hex"] == "#999999"
+
+        # 8. Editing match schedule metadata works when bracketed teams have 0 players yet
+        empty_t1 = client.post("/api/teams", json={"tournament_id": ev2_id, "sport_id": bball_id, "name": "EmptyA", "division": "Men's"}).json()
+        empty_t2 = client.post("/api/teams", json={"tournament_id": ev2_id, "sport_id": bball_id, "name": "EmptyB", "division": "Men's"}).json()
+        r_m = client.post(
+            "/api/matches",
+            json={
+                "tournament_id": ev2_id,
+                "sport_id": bball_id,
+                "division": "Men's",
+                "team_a_id": empty_t1["id"],
+                "team_b_id": empty_t2["id"],
+                "scheduled_start": (datetime.now(timezone.utc) + timedelta(days=3)).isoformat(),
+                "scheduled_end": (datetime.now(timezone.utc) + timedelta(days=3, hours=1)).isoformat(),
+                "skip_roster_check": True,
+            },
+        )
+        assert r_m.status_code == 201
+        r_m_patch = client.patch(
+            f"/api/matches/{r_m.json()['id']}",
+            json={
+                "team_a_id": empty_t1["id"],
+                "team_b_id": empty_t2["id"],
+                "bracket_slot": "QF-2A",
+                "skip_roster_check": True,
+            },
+        )
+        assert r_m_patch.status_code == 200
+        assert r_m_patch.json()["bracket_slot"] == "QF-2A"
+    finally:
+        app.dependency_overrides.clear()

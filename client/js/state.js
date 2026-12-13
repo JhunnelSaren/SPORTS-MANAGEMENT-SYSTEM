@@ -32,6 +32,7 @@ export const state = {
     sportCategory: 'all',
     regStatus: '',
     matchesSub: 'schedule',
+    matchSearch: '',
     matchSportId: '',
     matchStatus: '',
     scoringSportId: '',

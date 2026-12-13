@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import os
-from functools import lru_cache
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import httpx
 from dotenv import load_dotenv
@@ -122,16 +123,28 @@ def has_service_role_key() -> bool:
     return _is_configured_value(os.getenv("SUPABASE_SERVICE_ROLE_KEY", ""))
 
 
-@lru_cache(maxsize=1)
+_THREAD_LOCAL = threading.local()
+
+
+def _get_thread_client(url: str, key: str, slot: str) -> Any:
+    cache: dict[tuple[str, str, str], Any] = getattr(_THREAD_LOCAL, "clients", {})
+    cache_key = (slot, url, key)
+    client = cache.get(cache_key)
+    if client is None:
+        client = _build_client(url, key)
+        cache[cache_key] = client
+        _THREAD_LOCAL.clients = cache
+    return client
+
+
 def get_supabase_client() -> Any:
-    """Return cached Supabase client using service role key (or anon fallback)."""
-    return _build_client(get_supabase_url(), get_supabase_service_key())
+    """Return thread-local Supabase client using service role key (or anon fallback)."""
+    return _get_thread_client(get_supabase_url(), get_supabase_service_key(), "service")
 
 
-@lru_cache(maxsize=1)
 def get_supabase_auth_client() -> Any:
-    """Return cached Supabase client with anon key for JWT verification."""
-    return _build_client(get_supabase_url(), get_supabase_anon_key())
+    """Return thread-local Supabase client with anon key for JWT verification."""
+    return _get_thread_client(get_supabase_url(), get_supabase_anon_key(), "auth")
 
 
 def get_scoped_client(access_token: Optional[str] = None) -> Any:
@@ -163,3 +176,32 @@ def get_cors_origins() -> list[str]:
 
 def get_storage_bucket() -> str:
     return os.getenv("SUPABASE_STORAGE_BUCKET", "sports-media").strip() or "sports-media"
+
+
+def get_supabase_project_ref() -> Optional[str]:
+    """Extract the Supabase project reference (e.g. 'znmttolxnbmujftedhqy') from SUPABASE_URL or DATABASE_URL."""
+    try:
+        host = urlparse(get_supabase_url()).hostname or ""
+        if host.endswith(".supabase.co"):
+            return host.split(".")[0] or None
+    except DatabaseNotConfiguredError:
+        pass
+    db_url = os.getenv("DATABASE_URL", "").strip()
+    if db_url:
+        host = urlparse(db_url).hostname or ""
+        if host.startswith("db.") and host.endswith(".supabase.co"):
+            parts = host.split(".")
+            if len(parts) >= 4:
+                return parts[1]
+    return None
+
+
+def get_db_host() -> Optional[str]:
+    """Return the PostgreSQL database host for the configured Supabase project (never includes passwords)."""
+    db_url = os.getenv("DATABASE_URL", "").strip()
+    if db_url:
+        parsed_host = urlparse(db_url).hostname
+        if parsed_host and "your-project-ref" not in parsed_host:
+            return parsed_host
+    ref = get_supabase_project_ref()
+    return f"db.{ref}.supabase.co" if ref else None

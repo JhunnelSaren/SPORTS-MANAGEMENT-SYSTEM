@@ -110,9 +110,25 @@ def submit_match_score(
     if body.finalize and winner_team_id and match.get("next_match_id") and match.get("next_match_slot"):
         slot_col = match["next_match_slot"]
         if slot_col in ("team_a", "team_b"):
+            next_match = fetch_one(db, "matches", str(match["next_match_id"]), "Next match")
+            slot_key = f"{slot_col}_id"
+            current_next_team = next_match.get(slot_key)
+            if (
+                next_match.get("status") == "completed"
+                and current_next_team
+                and str(current_next_team) != str(winner_team_id)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Downstream bracket match is already completed with a different advancing team. Correct or re-open the downstream match first.",
+                )
+            next_patch: dict[str, Any] = {slot_key: winner_team_id}
+            if next_match.get("status") == "live" and current_next_team and str(current_next_team) != str(winner_team_id):
+                next_patch["status"] = "scheduled"
+                next_patch["score_details"] = {}
             adv_res = (
                 db.table("matches")
-                .update({f"{slot_col}_id": winner_team_id})
+                .update(next_patch)
                 .eq("id", match["next_match_id"])
                 .execute()
             )

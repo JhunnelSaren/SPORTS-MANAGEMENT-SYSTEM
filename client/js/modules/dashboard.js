@@ -3,6 +3,7 @@
  */
 
 import { can, getActiveEvent, getEventSports, getSport, getUnreadNotices, state } from '../state.js';
+import { BRACKET_TYPE_SHORT, SCORING_TYPE_SHORT, getSportBracketType } from '../config.js';
 import { esc, fmtDateTime, getViewContainer, renderMatchCompactRow, statusBadgeHtml, toast } from '../ui.js';
 import { openEventModal } from './events.js';
 import { openAnnouncementModal } from './notices-modal.js';
@@ -77,6 +78,12 @@ export function renderDashboardView() {
       : progressTab === 'done' ? completedMatches
       : totalMatches;
   const progressPct = totalMatches ? Math.round((completedMatches / totalMatches) * 100) : 0;
+  const tabPct = totalMatches ? Math.round((progressCount / totalMatches) * 100) : 0;
+  const tabMetricLabel =
+    progressTab === 'live' ? `${tabPct}% live`
+      : progressTab === 'scheduled' ? `${tabPct}% upcoming`
+      : `${progressPct}% completed`;
+  const barPct = progressTab === 'all' ? progressPct : tabPct;
 
   // Bracket readiness gauge across included sports (replaces Medical Readiness)
   const bracketedSportIds = new Set(
@@ -129,6 +136,37 @@ export function renderDashboardView() {
 
   const brandName = state.loginSettings?.brand_name || 'SportPulse';
 
+  const kpiIcon = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  const venuesAvailable = state.venues.filter((v) => v.status === 'available').length;
+  const gearAvailable = state.equipment.reduce((sum, e) => sum + Number(e.available_quantity || 0), 0);
+  const kpiTiles = [
+    { href: './events.html#sports', cls: '', icon: kpiIcon('<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/>'), value: state.sports.length, title: 'Sports Catalog', sub: `${evSports.length} in active event`, roles: ['admin', 'athlete'] },
+    { href: './matches.html#schedule', cls: 'rose', icon: kpiIcon('<path d="M13 2L3 14h8l-1 8 10-12h-8z"/>'), value: liveMatches, title: 'Live Matches', sub: `${scheduledMatches} upcoming · ${completedMatches} done`, roles: ['admin', 'scorekeeper', 'athlete'] },
+    { href: './operations.html#venues', cls: 'mint', icon: kpiIcon('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'), value: state.venues.length, title: 'Venues', sub: `${venuesAvailable} available`, roles: ['admin', 'scorekeeper', 'athlete'] },
+    { href: './operations.html#equipment', cls: 'amber', icon: kpiIcon('<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>'), value: state.equipment.length, title: 'Equipment Items', sub: `${gearAvailable} units on hand`, roles: ['admin', 'scorekeeper'] },
+  ].filter((k) => k.roles.includes(state.auth?.user?.role));
+
+  const sportRows = evSports.map((s) => {
+    const sMatches = playableMatches.filter((m) => m.sport_id === s.id).length;
+    const sTeams = evTeams.filter((t) => t.sport_id === s.id).length;
+    return `
+      <tr>
+        <td data-label="Code"><span class="mono-code">${esc(s.sport_code || '—')}</span></td>
+        <th scope="row"><div class="cell-title">${esc(s.name)}</div></th>
+        <td data-label="Scoring"><span class="badge badge-neutral">${esc(SCORING_TYPE_SHORT[s.scoring_type] || s.scoring_type)}</span></td>
+        <td data-label="Bracketing"><span class="badge badge-navy">${esc(BRACKET_TYPE_SHORT[getSportBracketType(s)] || '')}</span></td>
+        <td data-label="Teams" class="tabular-nums">${sTeams}</td>
+        <td data-label="Matches" class="tabular-nums">${sMatches}</td>
+        <td data-label="Actions">
+          <div class="row-actions">
+            <a class="btn btn-secondary btn-sm" href="./matches.html#brackets">Bracket</a>
+            <a class="btn btn-secondary btn-sm" href="./operations.html#standings">Standings</a>
+            ${can('admin') ? '<a class="btn btn-secondary btn-sm" href="./events.html#sports">Edit Sport</a>' : ''}
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+
   container.innerHTML = `
     <div class="view-header">
       <div>
@@ -164,6 +202,18 @@ export function renderDashboardView() {
           : '<a href="./operations.html#notices" class="btn btn-secondary btn-sm">Check Notices</a>'}
       </section>
     ` : ''}
+
+    <div class="kpi-grid" aria-label="Key figures">
+      ${kpiTiles.map((k) => `
+        <a class="kpi-tile" href="${k.href}">
+          <span class="kpi-icon ${k.cls}">${k.icon}</span>
+          <span>
+            <span class="kpi-value" style="display:block;">${k.value}</span>
+            <span class="kpi-title" style="display:block;">${esc(k.title)}</span>
+            <span class="kpi-sub" style="display:block;">${esc(k.sub)}</span>
+          </span>
+        </a>`).join('')}
+    </div>
 
     <!-- Top Bento Row matching Reference Layout -->
     <div class="bento-top">
@@ -204,10 +254,10 @@ export function renderDashboardView() {
         </div>
         <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; margin-block-start:0.25rem;">
           <span class="hero-metric tabular-nums">${progressCount} <span style="font-size:0.95rem; font-weight:600; color:var(--muted);">matches</span></span>
-          <span class="badge badge-mint tabular-nums">${progressPct}% completed</span>
+          <span class="badge badge-mint tabular-nums">${esc(tabMetricLabel)}</span>
         </div>
         <div class="striped-track" aria-label="Match completion progress bar">
-          <div class="striped-fill" style="inline-size:${totalMatches ? Math.max(8, progressPct) : 0}%;"></div>
+          <div class="striped-fill" style="inline-size:${barPct > 0 ? Math.max(6, barPct) : 0}%;"></div>
         </div>
         <div style="display:flex; justify-content:space-between; font-size:0.8rem;" class="muted">
           <span>Completed: <strong>${completedMatches}</strong></span>
@@ -278,6 +328,17 @@ export function renderDashboardView() {
         </div>
       </article>
     </div>
+
+    ${evSports.length ? `
+    <section class="section-card" aria-label="Sports in active event">
+      <div class="filter-bar"><strong>Active Event · Sports, Scoring &amp; Bracketing</strong><span class="filter-count">${evSports.length} sport${evSports.length === 1 ? '' : 's'}</span></div>
+      <div class="table-wrapper" tabindex="0" role="region" aria-label="Sports overview table">
+        <table class="responsive-stack">
+          <thead><tr><th scope="col">Code</th><th scope="col">Sport</th><th scope="col">Scoring</th><th scope="col">Bracketing</th><th scope="col">Teams</th><th scope="col">Matches</th><th scope="col">Actions</th></tr></thead>
+          <tbody>${sportRows}</tbody>
+        </table>
+      </div>
+    </section>` : ''}
 
     <!-- Role-Targeted Schedule Announcements Strip -->
     <article class="card">

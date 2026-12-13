@@ -169,13 +169,20 @@ def _commit_single_match(
             )
 
     team_ids = [str(t) for t in (body.team_a_id, body.team_b_id) if t]
+    p_teams = [str(p.team_id) for p in body.participants if p.team_id]
+    p_athletes = [str(p.athlete_id) for p in body.participants if p.athlete_id]
+    all_team_ids = list(dict.fromkeys(team_ids + p_teams))
+    for tid in all_team_ids:
+        t_row = fetch_one(db, "teams", tid, "Team")
+        if str(t_row.get("tournament_id")) != str(body.tournament_id) or str(t_row.get("sport_id")) != str(body.sport_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Team '{t_row['name']}' does not belong to the selected tournament and sport.",
+            )
     if not body.skip_roster_check:
         for tid in team_ids:
             ensure_team_roster_ready(db, tid, sport)
 
-    p_teams = [str(p.team_id) for p in body.participants if p.team_id]
-    p_athletes = [str(p.athlete_id) for p in body.participants if p.athlete_id]
-    all_team_ids = list(dict.fromkeys(team_ids + p_teams))
     _ensure_not_rejected_in_tournament(db, str(body.tournament_id), all_team_ids)
 
     existing = existing_override if existing_override is not None else (db.table("matches").select("*").execute().data or [])
@@ -273,6 +280,7 @@ def update_match(
 ) -> dict[str, Any]:
     current = fetch_one(db, "matches", str(match_id), "Match")
     updates = body.model_dump(exclude_unset=True, mode="json")
+    skip_roster_check = bool(updates.pop("skip_roster_check", False))
 
     new_start = parse_iso_datetime(updates.get("scheduled_start", current["scheduled_start"]))
     new_end = parse_iso_datetime(updates.get("scheduled_end", current["scheduled_end"]))
@@ -284,10 +292,41 @@ def update_match(
 
     new_venue = updates.get("venue_id", current.get("venue_id"))
     new_status = updates.get("status", current.get("status"))
+    new_team_a = updates.get("team_a_id", current.get("team_a_id"))
+    new_team_b = updates.get("team_b_id", current.get("team_b_id"))
+    if new_team_a and new_team_b and str(new_team_a) == str(new_team_b):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="team_a_id and team_b_id must be different teams.")
+
+    if "team_a_id" in updates or "team_b_id" in updates:
+        sport = fetch_one(db, "sports", str(current["sport_id"]), "Sport")
+        for key in ("team_a_id", "team_b_id"):
+            if key in updates and updates[key]:
+                t_row = fetch_one(db, "teams", str(updates[key]), "Team")
+                if str(t_row.get("tournament_id")) != str(current.get("tournament_id")) or str(t_row.get("sport_id")) != str(current.get("sport_id")):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Team '{t_row['name']}' does not belong to this match's tournament and sport.",
+                    )
+                if not skip_roster_check and str(updates[key]) != str(current.get(key) or ""):
+                    ensure_team_roster_ready(db, str(updates[key]), sport)
+        _ensure_not_rejected_in_tournament(
+            db,
+            str(current["tournament_id"]),
+            [str(t) for t in (new_team_a, new_team_b) if t],
+        )
+
+    if new_venue and new_status not in ("cancelled", "postponed"):
+        venue = fetch_one(db, "venues", str(new_venue), "Venue")
+        if venue.get("status") == "maintenance":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Venue '{venue['name']}' is under maintenance.",
+            )
+
     if new_status not in ("cancelled", "postponed"):
         existing = db.table("matches").select("*").execute().data or []
         mp_map = get_match_participants_map(db, [str(m["id"]) for m in existing])
-        team_ids = [str(t) for t in (current.get("team_a_id"), current.get("team_b_id")) if t]
+        team_ids = [str(t) for t in (new_team_a, new_team_b) if t]
         cur_parts = mp_map.get(str(match_id), [])
         team_ids.extend(str(p["team_id"]) for p in cur_parts if p.get("team_id"))
         ath_ids = [str(p["athlete_id"]) for p in cur_parts if p.get("athlete_id")]
@@ -341,6 +380,17 @@ def generate_round_robin_endpoint(
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     sport = fetch_one(db, "sports", str(body.sport_id), "Sport")
+    for vid in body.venue_ids:
+        venue = fetch_one(db, "venues", str(vid), "Venue")
+        if venue.get("status") == "maintenance":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Venue '{venue['name']}' is under maintenance.")
+    for tid in body.team_ids:
+        t_row = fetch_one(db, "teams", str(tid), "Team")
+        if str(t_row.get("tournament_id")) != str(body.tournament_id) or str(t_row.get("sport_id")) != str(body.sport_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Team '{t_row['name']}' does not belong to the selected tournament and sport.",
+            )
     if not body.skip_roster_check:
         for tid in body.team_ids:
             ensure_team_roster_ready(db, str(tid), sport)
@@ -388,6 +438,17 @@ def generate_single_elimination_endpoint(
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
     sport = fetch_one(db, "sports", str(body.sport_id), "Sport")
+    for vid in body.venue_ids:
+        venue = fetch_one(db, "venues", str(vid), "Venue")
+        if venue.get("status") == "maintenance":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Venue '{venue['name']}' is under maintenance.")
+    for tid in body.team_ids:
+        t_row = fetch_one(db, "teams", str(tid), "Team")
+        if str(t_row.get("tournament_id")) != str(body.tournament_id) or str(t_row.get("sport_id")) != str(body.sport_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Team '{t_row['name']}' does not belong to the selected tournament and sport.",
+            )
     if not body.skip_roster_check:
         for tid in body.team_ids:
             ensure_team_roster_ready(db, str(tid), sport)
@@ -477,7 +538,12 @@ def generate_heats_endpoint(
 ) -> dict[str, Any]:
     sport = fetch_one(db, "sports", str(body.sport_id), "Sport")
     if body.venue_id:
-        fetch_one(db, "venues", str(body.venue_id), "Venue")
+        venue = fetch_one(db, "venues", str(body.venue_id), "Venue")
+        if venue.get("status") == "maintenance":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Venue '{venue['name']}' is under maintenance.",
+            )
 
     existing = db.table("matches").select("*").execute().data or []
     mp_map = get_match_participants_map(db, [str(m["id"]) for m in existing])

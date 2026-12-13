@@ -22,7 +22,7 @@ if __package__ and "." in __package__:
         require_roles,
         sync_team_status_from_roster,
     )
-    from ..models import RosterAddRequest, TeamCreate, TeamUpdate
+    from ..models import RosterAddRequest, RosterUpdateRequest, TeamCreate, TeamUpdate
 else:
     _SERVER_DIR = str(Path(__file__).resolve().parent.parent)
     if _SERVER_DIR not in sys.path:
@@ -38,7 +38,7 @@ else:
         require_roles,
         sync_team_status_from_roster,
     )
-    from models import RosterAddRequest, TeamCreate, TeamUpdate
+    from models import RosterAddRequest, RosterUpdateRequest, TeamCreate, TeamUpdate
 
 router = APIRouter(tags=["teams"])
 
@@ -113,6 +113,7 @@ def create_team(
         athletes_map = {str(a["id"]): a for a in (ath_res.data or [])}
         if len(athletes_map) != len(unique_athletes):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or more selected athletes do not exist.")
+        seen_jerseys: dict[int, str] = {}
         for aid in unique_athletes:
             ath = athletes_map[aid]
             if not ath.get("is_eligible"):
@@ -120,6 +121,14 @@ def create_team(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Athlete '{ath['full_name']}' is marked ineligible.",
                 )
+            jnum = ath.get("jersey_number")
+            if jnum is not None:
+                if jnum in seen_jerseys:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Duplicate jersey #{jnum} for '{ath['full_name']}' and '{seen_jerseys[jnum]}' on the same team.",
+                    )
+                seen_jerseys[jnum] = ath["full_name"]
 
         existing_reg = (
             db.table("team_rosters")
@@ -196,6 +205,32 @@ def update_team(
     team = fetch_one(db, "teams", str(team_id), "Team")
 
     updates = body.model_dump(exclude_unset=True, mode="json")
+    if "name" in updates and updates["name"] is not None:
+        updates["name"] = updates["name"].strip()
+    new_name = (updates.get("name") or team["name"]).strip()
+    new_div = updates.get("division", team["division"])
+    new_status = updates.get("status", team["status"])
+    if new_status == "active":
+        same_scope = (
+            db.table("teams")
+            .select("id,name")
+            .eq("tournament_id", str(team["tournament_id"]))
+            .eq("sport_id", str(team["sport_id"]))
+            .eq("division", new_div)
+            .eq("status", "active")
+            .execute()
+            .data
+            or []
+        )
+        if any(
+            str(t["id"]) != str(team_id)
+            and str(t.get("name") or "").strip().lower() == new_name.lower()
+            for t in same_scope
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"An active team named '{new_name}' already exists in {new_div}.",
+            )
     if updates.get("status") == "active":
         sport = fetch_one(db, "sports", str(team["sport_id"]), "Sport")
         ensure_team_roster_ready(db, str(team_id), sport)
@@ -278,7 +313,7 @@ def add_athlete_to_roster(
 
     current_roster = (
         db.table("team_rosters")
-        .select("id,athlete_id")
+        .select("id,athlete_id,jersey_number")
         .eq("team_id", str(team_id))
         .eq("is_active", True)
         .execute()
@@ -290,6 +325,14 @@ def add_athlete_to_roster(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Roster full: maximum {sport['max_players']} players allowed for {sport['name']}.",
         )
+
+    effective_jersey = body.jersey_number if body.jersey_number is not None else athlete.get("jersey_number")
+    if effective_jersey is not None:
+        if any(r.get("jersey_number") == effective_jersey for r in current_roster):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Jersey #{effective_jersey} is already assigned on team '{team['name']}'.",
+            )
 
     dup_reg = (
         db.table("team_rosters")
@@ -313,13 +356,61 @@ def add_athlete_to_roster(
         "athlete_id": str(body.athlete_id),
         "tournament_id": str(team["tournament_id"]),
         "sport_id": str(team["sport_id"]),
-        "jersey_number": body.jersey_number if body.jersey_number is not None else athlete.get("jersey_number"),
+        "jersey_number": effective_jersey,
         "role_in_team": body.role_in_team,
         "is_active": True,
     }
     inserted = db.table("team_rosters").insert(row).execute().data[0]
     updated_team = sync_team_status_from_roster(db, str(team_id), sport)
+    jersey_note = f" (#{effective_jersey})" if effective_jersey is not None else ""
+    log_activity(db, user, "ROSTER_MEMBER_ADDED", "team", str(team_id), f"Added {athlete['full_name']}{jersey_note} to {team['name']}")
     return {"member": inserted, "team": updated_team}
+
+
+@router.patch("/api/teams/{team_id}/roster/{athlete_id}")
+def update_roster_member(
+    team_id: UUID,
+    athlete_id: UUID,
+    body: RosterUpdateRequest,
+    user: AuthUser = Depends(require_roles("admin")),
+    db: Any = Depends(get_db),
+) -> dict[str, Any]:
+    team = fetch_one(db, "teams", str(team_id), "Team")
+    current_roster = (
+        db.table("team_rosters")
+        .select("id,athlete_id,jersey_number,role_in_team")
+        .eq("team_id", str(team_id))
+        .eq("is_active", True)
+        .execute()
+        .data
+        or []
+    )
+    member = next((r for r in current_roster if str(r["athlete_id"]) == str(athlete_id)), None)
+    if not member:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Player is not on this team's active roster.")
+
+    updates = body.model_dump(exclude_unset=True, mode="json")
+    if "jersey_number" in updates and updates["jersey_number"] is not None:
+        if any(
+            str(r["athlete_id"]) != str(athlete_id) and r.get("jersey_number") == updates["jersey_number"]
+            for r in current_roster
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Jersey #{updates['jersey_number']} is already assigned on team '{team['name']}'.",
+            )
+    if not updates:
+        return {"member": member, "team": team}
+    res = (
+        db.table("team_rosters")
+        .update(updates)
+        .eq("team_id", str(team_id))
+        .eq("athlete_id", str(athlete_id))
+        .execute()
+    )
+    updated = res.data[0] if res.data else {**member, **updates}
+    log_activity(db, user, "ROSTER_MEMBER_UPDATED", "team", str(team_id), f"Updated roster entry on {team['name']}")
+    return {"member": updated, "team": team}
 
 
 @router.delete("/api/teams/{team_id}/roster/{athlete_id}")
@@ -334,4 +425,5 @@ def remove_athlete_from_roster(
     sport = fetch_one(db, "sports", str(team["sport_id"]), "Sport")
     db.table("team_rosters").delete().eq("team_id", str(team_id)).eq("athlete_id", str(athlete_id)).execute()
     updated_team = sync_team_status_from_roster(db, str(team_id), sport)
+    log_activity(db, user, "ROSTER_MEMBER_REMOVED", "team", str(team_id), f"Removed athlete {athlete_id} from {team['name']}")
     return {"removed": True, "team": updated_team}

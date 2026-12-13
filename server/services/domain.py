@@ -21,15 +21,6 @@ class SportEntity:
 
 
 @dataclass
-class CoachEntity:
-    id: str
-    full_name: str
-    specialization: str = ""
-    assigned_sport_id: Optional[str] = None
-    status: str = "active"
-
-
-@dataclass
 class PlayerEntity:
     id: str
     player_number: str
@@ -47,7 +38,6 @@ class TeamEntity:
     short_code: str
     sport_id: str
     tournament_id: str
-    coach_record_id: Optional[str] = None
     captain_player_id: Optional[str] = None
     status: str = "active"
 

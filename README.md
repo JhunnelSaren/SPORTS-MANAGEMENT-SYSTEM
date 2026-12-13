@@ -1,71 +1,78 @@
-# SportPulse — Multi-Sport Event & Tournament Management System
+# School / College Sports Management System (SC-SMS)
 
-A clean, modern multi-sport event management platform with a **Python FastAPI** backend, a modular **HTML/ES-Module** frontend styled in an airy Bento-grid layout, and live **PostgreSQL + Auth** powered by **Supabase**.
+A full-stack **React + Vite + TypeScript** and **Node.js + Express + TypeScript** platform backed by **Supabase PostgreSQL**, implementing **7 role-based access levels**, **16 integrated management modules**, Row Level Security (RLS), live analytics dashboards, tournament bracket generation, conflict-checked scheduling, referee score verification, and PDF/Excel reporting.
 
 ---
 
-## Starter Login Accounts (Username or Email)
+## Tech Stack
 
-Sign in on **`login.html`** directly using the short **username** (or email) and password:
+- **Frontend (`frontend/`)**: React 18, Vite 6, TypeScript, Tailwind CSS, Lucide React, React Router v7, TanStack Query, React Hook Form / Zod, Recharts, jsPDF (`jspdf-autotable`), ExcelJS, Supabase JS & Realtime
+- **Backend (`backend/`)**: Node.js, Express 4, TypeScript, Zod, Helmet, CORS, Vitest & Supertest
+- **Database**: Supabase PostgreSQL (`db.znmttolxnbmujftedhqy.supabase.co`, 46 tables with Row Level Security)
+- **Preserved Legacy Portal**: Python FastAPI (`server/`) + Vanilla HTML (`client/`) available anytime via `npm run legacy:dev`
 
-| Role | Username | Email | Password |
+---
+
+## Starter Role Accounts (All Passwords: `Password123!`)
+
+Sign in using either the short **username** or institutional email:
+
+| SC-SMS Role | Canonical Code | Username | Institutional Email |
 | :--- | :--- | :--- | :--- |
-| **Organizer (Admin)** | `admin` | `admin@sportsportal.com` | `Password123!` |
-| **Official Scorekeeper** | `scorekeeper` | `scorekeeper@sportsportal.com` | `Password123!` |
-| **Athlete / Viewer** | `athlete` | `athlete@sportsportal.com` | `Password123!` |
-
-> Admins can create new confirmed users, edit usernames/roles, reset passwords, deactivate accounts, or remove users directly in **Operations → Users**.
-
----
-
-## Key Features & Clean Workflow
-
-- **Clean Empty Initial Slate**: Starts with zero pre-seeded events, sports, teams, players, venues, equipment, or notices so you add everything on your own.
-- **Create Events with Inline Sports & Participating Teams**: When creating or editing an event, add custom sports right inside the modal and enter participating teams (e.g. `White Eagles Society`, `Golden Dragon`, `Black Bulls`, `Red Phoenix`, `Gray Wolves`) — each team is automatically enrolled across every selected sport with custom badge colors.
-- **Per-Sport Bracketing & Auto-BYEs**: Generate seeded **Single-Elimination** brackets (with automatic BYE advancement for odd team counts like 3, 5, 6, 7), **Round-Robin** pools, or **Heat Sheets** per sport — even before adding venues (`Venue TBD`). Finalizing a bracket match automatically advances the winner to the next round and crowns the champion.
-- **Role-Targeted Schedule Announcements & Working Notifications**: Admins publish schedule notices targeted to `All Users`, `Athletes`, `Scorekeepers`, or `Admins`. Every role receives unread indicators inside the interactive topbar **Notification Bell (`🔔`)** and on their Dashboard & Notices pages.
-- **Admin Administration Tools**:
-  - **User Management** (`Operations → Users`): Full account CRUD, role assignment, password reset, enable/disable toggle.
-  - **System Audit Logs** (`Operations → Audit Logs`): Admin-only immutable trail of actions and mandatory score-correction reasons, searchable and exportable to CSV.
-  - **Editable Login Page** (`Operations → Login Page`): Live side-by-side editor for every headline, highlight card, description, and brand name displayed on `login.html` and `register.html`.
+| **Super Administrator** | `super_admin` | `admin` | `admin@sportsportal.com` |
+| **Sports Coordinator** | `sports_coordinator` | `coordinator` | `coordinator@sportsportal.com` |
+| **Coach** | `coach` | `coach` | `coach@sportsportal.com` |
+| **Student-Athlete** | `student_athlete` | `athlete` | `athlete@sportsportal.com` |
+| **Referee / Official** | `referee` | `referee` | `referee@sportsportal.com` |
+| **Equipment Manager** | `equipment_manager` | `equipment` | `equipment@sportsportal.com` |
+| **Medical Staff** | `medical_staff` | `medical` | `medical@sportsportal.com` |
 
 ---
 
-## Role-Based Module Distribution
+## Quick Start Commands
 
-| Role | Top Navigation Modules | Available Sub-Modules & Permissions |
-| :--- | :--- | :--- |
-| **`admin`** | `Dashboard`, `Events`, `Matches`, `Rosters`, `Operations` | Full CRUD on Events, Sports, Registrations, Teams, Players, Schedules, Brackets, Live Scoring, Attendance/Box Scores, Standings/CSVs, Role-Targeted Notices, Venues, Equipment, **User Management**, **System Audit Logs**, **Login Page Editor** |
-| **`scorekeeper`** | `Dashboard`, `Matches`, `Rosters`, `Operations` | View Schedule, **Live Scoring** (with post-finalization audit correction reason), Score in **Bracket Tree**, **Attendance Roll Call**, **Box Scores**, Season Leaders, Standings/CSVs, Scorekeeper/All Notices, View Venues, **Equipment Check-Out / Check-In** |
-| **`athlete`** | `Dashboard`, `Events`, `Matches`, `Rosters`, `Operations` | Read-only Events & Sports, Schedule, Bracket Tree, Teams & Players, Season Leaders & read-only Attendance/Box Scores, Standings/CSVs, Athlete/All Notices, Venues |
-
----
-
-## Quick Start
-
-### 1. Run Both Client & Server
+### 1. Run Both Backend & Frontend Together
 From the project root:
 ```bash
 npm run dev
 ```
-Or launch each service separately:
+Or start each workspace service individually in separate terminals:
 ```bash
-cd server
+cd backend
 npm run dev
 ```
 ```bash
-cd client
+cd frontend
 npm run dev
 ```
 
-- **Login Portal**: http://127.0.0.1:5500/login.html
-- **FastAPI Docs**: http://127.0.0.1:8000/docs
+- **SC-SMS Web App**: http://127.0.0.1:5173
+- **SC-SMS REST API Health**: http://127.0.0.1:5000/api/health
 
-### 2. Database Setup / Migration
-- Fresh database: run `database/schema.sql`.
-- Existing database upgrade: run `database/migrations/20261208_usernames_settings_event_teams.sql`.
-
-### 3. Run Automated Tests
+### 2. Build & Automated Tests
 ```bash
+npm run build
 npm test
 ```
+
+### 3. Legacy Python / Vanilla HTML App (Preserved)
+```bash
+npm run legacy:dev
+```
+
+---
+
+## Environment Configuration
+
+Copy `.env.example` to `.env` at the repository root and configure your keys (never commit `.env` or expose `SUPABASE_SERVICE_ROLE_KEY` or `DATABASE_URL` in frontend bundles):
+- `SUPABASE_URL`, `SUPABASE_ANON_KEY`
+- `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_BASE_URL`
+- Optional for direct Postgres pool / Admin SDK: `DATABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+
+---
+
+## Documentation
+- Database Schema & RLS Architecture: [`docs/DATABASE.md`](docs/DATABASE.md)
+- REST API Endpoint Reference: [`docs/API.md`](docs/API.md)
+- Development & Migration Ledger: [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md)
+- Migrations & Seed SQL: [`database/migrations/`](database/migrations/) and [`database/seeds/scsms_seed.sql`](database/seeds/scsms_seed.sql)

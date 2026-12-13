@@ -95,27 +95,60 @@ def _sync_event_teams(
     tournament_id: str,
     sport_ids: list[str],
     event_teams: list[dict[str, Any]],
+    prune_unmatched: bool = False,
 ) -> int:
-    """Ensure every event-level team is enrolled into each included sport without clobbering existing squads."""
+    """Sync event-level teams across included sports: add new, update metadata, and prune removed unreferenced teams."""
+    sports_set = {str(s) for s in (sport_ids or [])}
+    team_by_name = {tm["name"].lower(): tm for tm in (event_teams or [])}
+
+    existing_teams = (
+        db.table("teams")
+        .select("id,sport_id,division,name,short_code,color_hex,manager_name,status")
+        .eq("tournament_id", tournament_id)
+        .execute()
+        .data
+        or []
+    )
+
+    if prune_unmatched:
+        matches_rows = (
+            db.table("matches")
+            .select("team_a_id,team_b_id,winner_team_id")
+            .eq("tournament_id", tournament_id)
+            .execute()
+            .data
+            or []
+        )
+        referenced_ids: set[str] = set()
+        for m in matches_rows:
+            for col in ("team_a_id", "team_b_id", "winner_team_id"):
+                if m.get(col):
+                    referenced_ids.add(str(m[col]))
+        kept_teams: list[dict[str, Any]] = []
+        for t in existing_teams:
+            t_id = str(t["id"])
+            t_name_key = str(t.get("name") or "").strip().lower()
+            t_sid = str(t.get("sport_id") or "")
+            still_in_event = t_sid in sports_set and t_name_key in team_by_name
+            if not still_in_event and t.get("status") != "withdrawn" and t_id not in referenced_ids:
+                try:
+                    db.table("teams").delete().eq("id", t_id).execute()
+                    continue
+                except Exception:
+                    pass
+            kept_teams.append(t)
+        existing_teams = kept_teams
+
     if not sport_ids or not event_teams:
         return 0
 
     sports_rows = db.table("sports").select("id,name,divisions").in_("id", sport_ids).execute().data or []
     sports_by_id = {str(s["id"]): s for s in sports_rows}
 
-    existing_teams = (
-        db.table("teams")
-        .select("id,sport_id,division,name,status")
-        .eq("tournament_id", tournament_id)
-        .execute()
-        .data
-        or []
-    )
-    existing_keys = {
-        (str(t["sport_id"]), str(t.get("name") or "").strip().lower())
-        for t in existing_teams
-        if t.get("status") != "withdrawn"
-    }
+    existing_keys: dict[tuple[str, str], dict[str, Any]] = {}
+    for t in existing_teams:
+        if t.get("status") != "withdrawn":
+            existing_keys[(str(t["sport_id"]), str(t.get("name") or "").strip().lower())] = t
 
     existing_regs, regs_available = safe_select_rows(
         db,
@@ -133,7 +166,21 @@ def _sync_event_teams(
         default_div = str(divs[0]) if isinstance(divs, list) and divs else "Open"
         for tm in event_teams:
             key = (str(sid), tm["name"].lower())
-            if key in existing_keys:
+            existing_row = existing_keys.get(key)
+            if existing_row:
+                meta_patch: dict[str, Any] = {}
+                if existing_row.get("short_code") != tm["short_code"]:
+                    meta_patch["short_code"] = tm["short_code"]
+                if existing_row.get("color_hex") != (tm.get("color_hex") or "#113b67"):
+                    meta_patch["color_hex"] = tm.get("color_hex") or "#113b67"
+                if existing_row.get("manager_name") != tm.get("manager_name"):
+                    meta_patch["manager_name"] = tm.get("manager_name")
+                if meta_patch:
+                    execute_with_optional_columns(
+                        lambda p, tid=str(existing_row["id"]): db.table("teams").update(p).eq("id", tid).execute(),
+                        meta_patch,
+                        {"manager_name", "color_hex"},
+                    )
                 continue
             payload = {
                 "tournament_id": tournament_id,
@@ -152,7 +199,7 @@ def _sync_event_teams(
             ).data
             if inserted:
                 created_count += 1
-                existing_keys.add(key)
+                existing_keys[key] = inserted[0]
                 tid = str(inserted[0]["id"])
                 if regs_available and tid not in registered_team_ids:
                     try:
@@ -238,6 +285,21 @@ def update_sport(
 ) -> dict[str, Any]:
     current = fetch_one(db, "sports", str(sport_id), "Sport")
     updates = body.model_dump(exclude_none=True, mode="json")
+    if "name" in updates:
+        new_name = updates["name"].strip()
+        new_slug = slugify(new_name)
+        others = db.table("sports").select("id,name,slug").execute().data or []
+        if any(
+            str(s["id"]) != str(sport_id)
+            and (str(s.get("slug") or "") == new_slug or str(s.get("name") or "").strip().lower() == new_name.lower())
+            for s in others
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Sport '{new_name}' already exists.",
+            )
+        updates["name"] = new_name
+        updates["slug"] = new_slug
     min_p = updates.get("min_players", current["min_players"])
     max_p = updates.get("max_players", current["max_players"])
     if max_p < min_p:
@@ -266,7 +328,13 @@ def delete_sport(
 
 
 def _enrich_tournaments(db: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    sports_rows = db.table("sports").select("id,name,sport_code,category,scoring_type,divisions").execute().data or []
+    sports_rows = (
+        db.table("sports")
+        .select("id,name,sport_code,category,participant_type,scoring_type,min_players,max_players,divisions,rules_config,description")
+        .execute()
+        .data
+        or []
+    )
     sports_by_id = {str(s["id"]): s for s in sports_rows}
     es_rows, _ = safe_select_rows(db, "event_sports", lambda q: q.select("event_id,sport_id"))
     es_map: dict[str, list[str]] = {}
@@ -311,6 +379,14 @@ def create_tournament(
     user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
+    event_name = body.name.strip()
+    existing_t = db.table("tournaments").select("id,name").execute().data or []
+    if any(str(t.get("name") or "").strip().lower() == event_name.lower() for t in existing_t):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An event named '{event_name}' already exists.",
+        )
+
     sport_ids = list(dict.fromkeys(str(s) for s in body.included_sport_ids))
     if body.sport_id and str(body.sport_id) not in sport_ids:
         sport_ids.insert(0, str(body.sport_id))
@@ -320,6 +396,7 @@ def create_tournament(
     event_teams = _normalize_event_teams(body.event_teams)
 
     payload = body.model_dump(mode="json")
+    payload["name"] = event_name
     payload["included_sport_ids"] = sport_ids
     payload["event_teams"] = event_teams
     if sport_ids and not payload.get("sport_id"):
@@ -355,6 +432,19 @@ def update_tournament(
 ) -> dict[str, Any]:
     current = fetch_one(db, "tournaments", str(tournament_id), "Tournament")
     updates = body.model_dump(exclude_unset=True, mode="json")
+    if "name" in updates and updates["name"] is not None:
+        new_name = updates["name"].strip()
+        existing_t = db.table("tournaments").select("id,name").execute().data or []
+        if any(
+            str(t["id"]) != str(tournament_id)
+            and str(t.get("name") or "").strip().lower() == new_name.lower()
+            for t in existing_t
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"An event named '{new_name}' already exists.",
+            )
+        updates["name"] = new_name
     start_val = updates.get("start_date", current.get("start_date"))
     end_val = updates.get("end_date", current.get("end_date"))
     if start_val and end_val and str(end_val) < str(start_val):
@@ -392,8 +482,14 @@ def update_tournament(
     effective_sports = sport_ids if sport_ids is not None else [str(s) for s in (updated.get("included_sport_ids") or [])]
     effective_teams = event_teams_clean if event_teams_clean is not None else (updated.get("event_teams") or [])
     enrolled_added = 0
-    if (sport_ids is not None or event_teams_clean is not None) and effective_sports and effective_teams:
-        enrolled_added = _sync_event_teams(db, str(tournament_id), effective_sports, effective_teams)
+    if sport_ids is not None or event_teams_clean is not None:
+        enrolled_added = _sync_event_teams(
+            db,
+            str(tournament_id),
+            effective_sports,
+            effective_teams,
+            prune_unmatched=(event_teams_clean is not None),
+        )
 
     log_activity(
         db,

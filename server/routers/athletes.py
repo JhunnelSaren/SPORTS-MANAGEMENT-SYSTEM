@@ -61,7 +61,7 @@ def list_athletes(
     if sport_id:
         query = query.eq("primary_sport_id", str(sport_id))
     if eligible_only:
-        query = query.eq("is_eligible", True).eq("medical_clearance", True)
+        query = query.eq("is_eligible", True).eq("status", "ACTIVE")
     rows = query.execute().data or []
     term = (search or "").strip().lower()
     if term:

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 if __package__ and "." in __package__:
     from ..dependencies import AuthUser, fetch_one, get_db, log_activity, require_roles
@@ -34,7 +34,16 @@ def create_venue(
     user: AuthUser = Depends(require_roles("admin")),
     db: Any = Depends(get_db),
 ) -> dict[str, Any]:
-    res = db.table("venues").insert(body.model_dump(mode="json")).execute()
+    name = body.name.strip()
+    existing = db.table("venues").select("id,name").execute().data or []
+    if any(str(v.get("name") or "").strip().lower() == name.lower() for v in existing):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Venue '{name}' already exists.",
+        )
+    payload = body.model_dump(mode="json")
+    payload["name"] = name
+    res = db.table("venues").insert(payload).execute()
     created = res.data[0]
     log_activity(db, user, "VENUE_CREATED", "venue", str(created["id"]), f"Added venue {created['name']}")
     return created
@@ -49,6 +58,19 @@ def update_venue(
 ) -> dict[str, Any]:
     current = fetch_one(db, "venues", str(venue_id), "Venue")
     updates = body.model_dump(exclude_unset=True, mode="json")
+    if "name" in updates and updates["name"] is not None:
+        new_name = updates["name"].strip()
+        existing = db.table("venues").select("id,name").execute().data or []
+        if any(
+            str(v.get("id")) != str(venue_id)
+            and str(v.get("name") or "").strip().lower() == new_name.lower()
+            for v in existing
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Venue '{new_name}' already exists.",
+            )
+        updates["name"] = new_name
     if not updates:
         return current
     res = db.table("venues").update(updates).eq("id", str(venue_id)).execute()

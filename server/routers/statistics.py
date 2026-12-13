@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 if __package__ and "." in __package__:
     from ..dependencies import (
@@ -199,3 +199,27 @@ def upsert_game_statistics(
         "game_id": str(game_id),
         "entries": _enrich_stats(saved, db),
     }
+
+
+@router.delete("/api/statistics/{stat_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_player_stat(
+    stat_id: UUID,
+    user: AuthUser = Depends(require_roles("admin")),
+    db: Any = Depends(get_db),
+) -> None:
+    rows, available = safe_select_rows(
+        db,
+        "player_statistics",
+        lambda q: q.select("*").eq("id", str(stat_id)).limit(1),
+    )
+    if not available or not rows:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Player statistics record not found.")
+    db.table("player_statistics").delete().eq("id", str(stat_id)).execute()
+    log_activity(
+        db,
+        user,
+        action="PLAYER_STATS_DELETED",
+        entity_type="player_statistics",
+        entity_id=str(stat_id),
+        summary=f"Deleted player box score stat {stat_id}",
+    )

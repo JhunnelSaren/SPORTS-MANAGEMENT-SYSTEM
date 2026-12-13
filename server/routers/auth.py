@@ -11,11 +11,18 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 if __package__ and "." in __package__:
-    from ..database import get_storage_bucket, is_supabase_configured
+    from ..database import (
+        get_db_host,
+        get_storage_bucket,
+        get_supabase_client,
+        get_supabase_project_ref,
+        is_supabase_configured,
+    )
     from ..dependencies import (
         AuthUser,
         get_current_user,
         get_db,
+        invalidate_auth_cache,
         is_missing_relation_error,
         log_activity,
         require_roles,
@@ -26,11 +33,18 @@ else:
     _SERVER_DIR = str(Path(__file__).resolve().parent.parent)
     if _SERVER_DIR not in sys.path:
         sys.path.insert(0, _SERVER_DIR)
-    from database import get_storage_bucket, is_supabase_configured
+    from database import (
+        get_db_host,
+        get_storage_bucket,
+        get_supabase_client,
+        get_supabase_project_ref,
+        is_supabase_configured,
+    )
     from dependencies import (
         AuthUser,
         get_current_user,
         get_db,
+        invalidate_auth_cache,
         is_missing_relation_error,
         log_activity,
         require_roles,
@@ -58,7 +72,7 @@ DEFAULT_LOGIN_SETTINGS: dict[str, Any] = {
     "form_title": "Welcome Back",
     "form_subtitle": "Sign in with your username and password to continue.",
     "register_title": "Create Your Account",
-    "register_description": "Register with a username and email to join as an Athlete, Scorekeeper, or Organizer.",
+    "register_description": "Register with a username and email to join as an Athlete / Viewer.",
 }
 
 
@@ -71,12 +85,27 @@ def _extract_pg_error_message(exc: Exception) -> str:
 
 @router.get("/api/health")
 def health_check() -> dict[str, Any]:
-    return {
+    configured = is_supabase_configured()
+    db_connected = False
+    db_error: Optional[str] = None
+    if configured:
+        try:
+            get_supabase_client().table("site_settings").select("id").limit(1).execute()
+            db_connected = True
+        except Exception as exc:
+            db_error = _extract_pg_error_message(exc)
+    payload: dict[str, Any] = {
         "status": "ok",
         "service": "sports-management-api",
-        "supabase_configured": is_supabase_configured(),
+        "supabase_configured": configured,
+        "database_connected": db_connected,
+        "project_ref": get_supabase_project_ref(),
+        "db_host": get_db_host(),
         "storage_bucket": get_storage_bucket(),
     }
+    if db_error and not db_connected:
+        payload["database_error"] = db_error
+    return payload
 
 
 @router.post("/api/auth/resolve-login")
@@ -308,6 +337,7 @@ def admin_update_user(
     changed_keys = [k for k in updates.keys() if k != "new_password"]
     if body.new_password:
         changed_keys.append("password")
+    invalidate_auth_cache(target_id)
     log_activity(
         db,
         user,
@@ -342,6 +372,7 @@ def admin_delete_user(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
         db.table("profiles").delete().eq("id", target_id).execute()
 
+    invalidate_auth_cache(target_id)
     log_activity(db, user, action="USER_DELETED", entity_type="user", entity_id=target_id, summary=f"Deleted user {label}")
 
 
